@@ -20,6 +20,7 @@
 
 #include <picoengine.h>
 #include <fonts/fontfiles/picoheld_pixel_14_numbers.h>
+#include <fonts/fontfiles/picoheld_pixel_5x7_rosa.h>
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -44,6 +45,7 @@ extern "C" {
 #include "emumgr.h"
 #include "emumgr_hal.h"
 #include "profiler/snes_prof.h"
+#include "debug/crash.h"
 
 extern "C" {
 #include "snes9x/snes9x.h"
@@ -177,12 +179,57 @@ void JustifierButtons(uint32_t *justifiers)
 
 void emu_panic(char* str)
 {
-  for (int i = 0; i < 10; i++) {
-    printf(str);
-    sleep_ms(1000);
-  }
-  pwr_shutdown();
+  // reports over USB and on the screen, keeps the power on for a while (debug/crash.c)
+  crash_panic(str);
+}
 
+/* ---- crash reporter hooks (debug/crash.h) ---- */
+
+// Draw the crash report into the buffer that is currently scanned out. Must not block,
+// so no get_backbuffer() / page flip.
+static void crash_draw(const char* text)
+{
+  gbuffer_t fb;
+  if (lcd.get_fb(&fb) != LCD_SUCCESS || !fb.data)
+    return;
+
+  draw_rect_fill(0, 0, fb.width - 1, fb.height - 1, rgb_col_888_565(120, 0, 0), fb);
+
+  const int cols = 38;
+  char line[cols + 1];
+  int y = 4;
+  const char* p = text;
+  while (*p && y < fb.height - 10) {
+    int n = 0;
+    while (p[n] && p[n] != '\n' && n < cols)
+      n++;
+    memcpy(line, p, n);
+    line[n] = 0;
+    if (n)
+      font_write_string(4, y, rgb_col_888_565(255, 255, 255), line, (font_t*) picoheld_pixel_5x7_rosa, fb);
+    y += 9;
+    p += n;
+    if (*p == '\n')
+      p++;
+  }
+}
+
+static int crash_context(char* buf, int len)
+{
+  return snprintf(buf, len, "65816 PB:PC %02x:%04x  SPC700 PC %04x  V-line %d\n",
+                  (unsigned) ICPU.Registers.PB, (unsigned) (CPU.PC - CPU.PCBase) & 0xffff,
+                  (unsigned) (IAPU.PC - IAPU.RAM) & 0xffff, (int) CPU.V_Counter);
+}
+
+static void crash_shutdown(void)
+{
+  pwr_shutdown();
+}
+
+// called by S9xAPUSync when core 1 does not catch up for a long time
+extern "C" void S9xAPUCore1Stalled(void)
+{
+  crash_panic("core 1 (SPC700 / audio) stopped responding");
 }
 
 #if APU_ON_CORE1 && !defined(AUDIO_ENABLE)
@@ -291,6 +338,10 @@ void setup(void) {
   #endif
  
   stdio_init_all();
+
+  // crash / hang reporter (USB + screen, keeps the power latched)
+  static const crash_hooks_t crash_hooks = { crash_draw, crash_context, crash_shutdown };
+  crash_init(&crash_hooks);
 
   // PSRAM
   if (!sfe_pico_alloc_init(PIN_PSRAM_CS, 70000000))  //70  // Pimoroni can do 90 - why?

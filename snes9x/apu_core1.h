@@ -34,6 +34,7 @@ extern uint32_t S9xCPULineBase;          /* core 0: master cycles at the start o
 /* core 0 */
 void S9xAPUSync(void);            /* wait until the APU has caught up with the CPU */
 void S9xAPUPortWriteDone(void);   /* memory barrier after writing an APU port */
+void S9xAPUCore1Stalled(void);    /* called when core 1 does not catch up for 1 s (weak, port may override) */
 void S9xAPUCore1Pause(void);      /* stop core 1 from running the APU (menu, save states, reset) */
 void S9xAPUCore1Resume(void);     /* (re)start it; also used for the first start */
 

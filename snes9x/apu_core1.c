@@ -10,6 +10,7 @@
 #include "apu.h"
 #include "cpuexec.h"
 #include "hardware/sync.h"
+#include "hardware/timer.h"
 #include "pico/platform.h"
 
 /* max. SPC700 instructions per call of S9xAPUCore1Run, so core 1 can interleave audio mixing */
@@ -36,9 +37,22 @@ void __not_in_flash_func(S9xAPUSync)(void)
 
    now = S9xCPUAbsTime();
    S9xAPUTarget = now;
-   while ((int32_t) (apu_now - now) <= 0)
-      tight_loop_contents();
+   if ((int32_t) (apu_now - now) <= 0)
+   {
+      uint32_t t0 = time_us_32();
+      while ((int32_t) (apu_now - now) <= 0)
+      {
+         /* core 1 normally catches up within microseconds */
+         if (time_us_32() - t0 > 1000000)
+            S9xAPUCore1Stalled();
+         tight_loop_contents();
+      }
+   }
    __dmb();
+}
+
+void __attribute__((weak)) S9xAPUCore1Stalled(void)
+{
 }
 
 void S9xAPUPortWriteDone(void)

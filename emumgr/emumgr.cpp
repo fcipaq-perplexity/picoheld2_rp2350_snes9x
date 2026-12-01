@@ -318,8 +318,11 @@ void draw_battery(int x, int y, int level, gbuffer_t fb_back) {
       brownout_det = true;
     }
 
-    if (brownout_det && (millis() - brownout_det_timer > BROWNOUT_DELAY))
+    if (brownout_det && (millis() - brownout_det_timer > BROWNOUT_DELAY)) {
+      printf("Shutting down: battery low for %d s\n", BROWNOUT_DELAY / 1000);
+      sleep_ms(20);  // let USB serial send it
       pwr_shutdown();
+    }
 
     if (brownout_det && (((millis() - brownout_det_timer ) % BAT_CRIT_BLINK_DURATION) > (BAT_CRIT_BLINK_DURATION / 2)))
       return;

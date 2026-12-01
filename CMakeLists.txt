@@ -36,7 +36,7 @@ project(SNES C CXX ASM)
 pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
-add_executable(SNES SNES.cpp )
+add_executable(SNES SNES.cpp debug/crash.c)
 
 # Run the SPC700 (sound CPU) on core 1 in parallel with the 65816 on core 0
 option(APU_ON_CORE1 "Emulate the SPC700 on core 1" ON)
