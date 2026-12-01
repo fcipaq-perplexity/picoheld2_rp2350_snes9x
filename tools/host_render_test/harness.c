@@ -112,8 +112,10 @@ int main(int argc, char** argv)
    S9xSetPlaybackRate(Settings.SoundPlaybackRate);
 
 #if RENDER_ON_CORE1
+#ifdef RENDER_SPLIT_TEST
    extern int render_test_share, render_test_serial;
    if (getenv("SHARE")) { render_test_share = atoi(getenv("SHARE")); render_test_serial = 1; core1_run = 0; }
+#endif
    pthread_t th;
    pthread_create(&th, NULL, core1_thread, NULL);
 #endif
