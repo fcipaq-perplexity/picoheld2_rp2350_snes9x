@@ -14,7 +14,9 @@ The target framerate is locked at 50 Hz. However, only a few games can consisten
 ## Building and flashing
 
 Build with Pico SDK 2.2.0 (2.1.1 works as well).
-You can find a prebuilt version in the artifacts directory.
+Prebuilt versions are in the `artifacts` directory:
+- `SNES.uf2`: normal build
+- `SNES_profile.uf2`: build with the profiler (see below); `SNES_profile.elf` is the matching ELF for `tools/prof_report.py`
 
 Turn off the Pico Held 2, then hold SELECT while pressing POWER (i.e. START) to enter bootloader mode.
 
