@@ -61,9 +61,9 @@ extern "C" {
 #define AUDIO_ENABLE
 
 // display
-// 224 lines only: the 239 line mode is disabled in ppu.c, see there
-uint8_t ZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];
-uint8_t SubZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];
+// 240 pixels wide (only SNES columns 8..247 are visible on the LCD), up to 239 lines
+uint8_t ZBuffer[SNES_VIS_WIDTH * SNES_HEIGHT_EXTENDED * 1];
+uint8_t SubZBuffer[SNES_VIS_WIDTH * SNES_HEIGHT_EXTENDED * 1];
 
 LCD_DPI lcd = LCD_DPI();
 
@@ -111,18 +111,18 @@ static bool reset_handler(bool hard)
 bool S9xInitDisplay(void)
 {
     em_get_backbuffer(&fb_back);
-    GFX.Screen = (uint8_t*) fb_back.data;
 
-    GFX.Pitch = SNES_WIDTH * 2;
-    GFX.ZPitch = SNES_WIDTH;
+    // The frame buffer is 240 x 240 (see SNES_VIS_* in gfx.h); the core points
+    // GFX.Screen etc. into it, 8 pixels left of each row
+    GFX.Pitch = SNES_VIS_WIDTH * 2;
+    GFX.ZPitch = SNES_VIS_WIDTH;
 
-    subscreen = (uint8_t*) sfe_mem_malloc(GFX.Pitch * SNES_HEIGHT_EXTENDED);
-    GFX.SubScreen = GFX.Screen;
-    GFX.ZBuffer = ZBuffer;
+    subscreen = (uint8_t*) sfe_mem_malloc(SNES_VIS_WIDTH * SNES_FB_HEIGHT * 2);
+    S9xZBufferMem = ZBuffer;
+    S9xSubZBufferMem = SubZBuffer;
+    S9xSetFrameBuffers((uint8_t*) fb_back.data, NULL);
 
-    GFX.SubZBuffer = SubZBuffer; //(uint8_t *) sfe_mem_malloc(GFX.ZPitch * SNES_HEIGHT_EXTENDED);  // 56 kB
-    
-    return GFX.Screen && GFX.SubScreen && GFX.ZBuffer && GFX.SubZBuffer;
+    return GFX.Screen && subscreen && GFX.ZBuffer && GFX.SubZBuffer;
 }
 
 void S9xDeinitDisplay(void)
@@ -439,8 +439,7 @@ int main(void)
 
       if (IPPU.RenderThisFrame) {
         em_get_backbuffer(&fb_back);
-        GFX.Screen = (uint8_t*) fb_back.data;
-        GFX.SubScreen = emulator_state.psram_subscreen ? subscreen : GFX.Screen;
+        S9xSetFrameBuffers((uint8_t*) fb_back.data, emulator_state.psram_subscreen ? subscreen : NULL);
       }
 
       prof_frame(IPPU.RenderThisFrame);
@@ -458,14 +457,14 @@ int main(void)
           //pwr_sd_sply(1);
           //itoa(pwr_sd_det() == true ? 1 : 0, debug_print, 10);
         itoa(target_fps - dfps, debug_print, 10);
-        font_write_string(14, 6, 0x0, debug_print, (font_t*) picoheld_pixel_14_numbers, fb_back);
+        font_write_string(6, 6, 0x0, debug_print, (font_t*) picoheld_pixel_14_numbers, fb_back);  // x - 8: 240 pixel wide frame buffer
         int r = (511 * dfps) / target_fps;
         int g = 511 - r;
         if (r > 255) r = 255;
         if (g > 255) g = 255;
-        font_write_string(13, 5, rgb_col_888_565(r, g, 0), debug_print, (font_t*) picoheld_pixel_14_numbers, fb_back);
+        font_write_string(5, 5, rgb_col_888_565(r, g, 0), debug_print, (font_t*) picoheld_pixel_14_numbers, fb_back);
       }
-      draw_battery(219, 5, pwr_get_bat_level(4), fb_back);
+      draw_battery(211, 5, pwr_get_bat_level(4), fb_back);  // x - 8: 240 pixel wide frame buffer
     }
 
     if (IPPU.RenderThisFrame == true)

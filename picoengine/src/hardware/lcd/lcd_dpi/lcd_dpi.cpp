@@ -74,6 +74,9 @@ LCD_DPI* lcd_this = NULL;
 
 int lst_returned_back_fb = -1;
 
+// rotation LUT (DMA ring buffer: aligned to its size)
+static uint32_t lcd_dpi_fb_rlut[1024] __attribute__((aligned(4096)));
+
 /******************************* Implementation ****************************/
 void LCD_DPI::display_sleep() {
   lcd_spi_send(nv3052c_generic_sleep_operations);
@@ -95,11 +98,11 @@ void LCD_DPI::display_init() {
 }
 
 int LCD_DPI::get_screen_width() {  // todo: make inline
-  return 256;
+  return m_screen_width;
 }
 
 int LCD_DPI::get_screen_height() {  // todo: make inline
-  return 224;
+  return m_screen_height;
 }
 
 int LCD_DPI::get_screen_bpp() {  // todo: make inline
@@ -166,42 +169,10 @@ void __no_inline_not_in_flash_func(LCD_DPI::retrace)() {
 
 }
 
-bool once = false;
-int fb_lst = - 1;
-
 void __no_inline_not_in_flash_func(LCD_DPI::refresh_exec)() {
-  // reset RLUT
-  
-  /* Now, here some scarifices had to be made: usually you reload
-   * the rlut just from RAM. However, there is so little RAM left
-   * that the backup LUTs won't fit in. So, there is one 
-   * LUT for every FB, but the LUT does not get reloaded, instead
-   * it is being recovered, saving 4 KB of RAM.
-   * Now, on first run, the LUT gets corrupted (reason unclear, 
-   * probably a mismatch/offset on first DMA run between src
-   * and dst). So RLUT has to be reloaded from PSRAM only once.
-   */
-
-  if (!once) {
-    for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++) {
-      m_fb_rlut[i] = m_fb_rlut_backup_psram[(m_fb_cur + 1) % 2][i];
-      m_fb_rlut_backup[i] = m_fb_rlut_backup_psram[m_fb_cur][i];
-    }
-    once = true;
-  } else {
-    if (fb_lst != m_fb_cur) {
-      for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++) {
-        uint32_t a = m_fb_rlut[i] + 480;
-        m_fb_rlut[i] = m_fb_rlut_backup[i];
-        m_fb_rlut_backup[i] = a;
-      }
-      fb_lst = m_fb_cur;
-    } else {
-      for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++) {
-        m_fb_rlut[i] += 480;
-      }
-    }
-  }
+  // reset RLUT (the DMA chain rewrites it while scanning out)
+  for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++)
+    m_fb_rlut[i] = m_fb_rlut_backup[m_fb_cur][i];
 
   dma_channel_set_read_addr(m_dma_chan[2], m_fb_rlut, true);
   dma_channel_set_write_addr(m_dma_chan[3], m_fb_rlut, true);
@@ -657,47 +628,35 @@ void LCD_DPI::build_fb_rot_lut() {
   // TODO: Investigate. Working theory for the lost words is: During vblanking the scanout SM cannot accept any incoming data.
   // However, DMA0 keeps firing data at DMA1 as long as the PIO's DREQ will ask for it. With the SM's FIFO not getting
   // emptied. In consequence, some data might still be in flight from DMA0 to DMA1 to the FIFO while the FIFO is already full
-#ifdef ENABLE_PSRAM_FB
-  int a = 0;
-#else
-  int a = 8;
-#endif
+  int offset = +3;
 
-  int offset_x = +3 + a;  // 8 = (240 - SNES_HEIGHT) / 2
-  int offset_y = 8;  // 8 = (SNES_WIDTH - 240) / 2
- 
-  //+ (LCD_PHYS_RES_X / m_lcd_scale - 224 /* SNES_EXTENDED_HEIGHT*/) / 2
-
-  uint32_t ofs = (1u << m_dma_ring_buffer_size) + offset_x;
+  uint32_t ofs = (1u << m_dma_ring_buffer_size) + offset;  // this allows the offset to get negative
   for (int h = m_num_fb - 1; h >= 0; h--) {
     // clear RLUT
     for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++)
-      m_fb_rlut[i] = (uint32_t) &m_fb[h][225 * 256 /* SNES_WIDTH */ - 1]; // default to black
-      //m_fb_rlut[i] = (uint32_t) &m_fb[h][LCD_PHYS_RES_Y / m_lcd_scale - 1];  
+      m_fb_rlut[i] = (uint32_t) &m_fb[h][LCD_PHYS_RES_Y / m_lcd_scale - 1];
 
     // setup pixel addresses
     for (int i = 0; i < LCD_PHYS_RES_X / m_lcd_scale; i++) {
       uint16_t index = (i + ofs) % (1u << m_dma_ring_buffer_size);
-      if ((index >= (offset_x + 0)) && (index < (offset_x + 224)))  // visible 224 pixels of the snes
-        m_fb_rlut[index] = (uint32_t) &m_fb[h][(i + 1) * 256 /* SNES_WIDTH */ - offset_y - 1];
-#ifdef ENABLE_PSRAM_FB      
-      else
-        m_fb_rlut[index] = (uint32_t) &m_fb_psram[(i - 224) * 256 /* SNES_WIDTH */ - 1];
-#endif
-
+      m_fb_rlut[index] = (uint32_t) &m_fb[h][(i + 1) * LCD_PHYS_RES_Y / m_lcd_scale - 1];
     }
 
     // repeat m_lcd_scale times
-    for (int i = (1u << m_dma_ring_buffer_size) / m_lcd_scale; i < (1u << m_dma_ring_buffer_size) - 1; i++) {
+    for (int i = (1u << m_dma_ring_buffer_size) / m_lcd_scale; i < (1u << m_dma_ring_buffer_size); i++) {
       uint16_t index1 = (i + ofs) % (1u << m_dma_ring_buffer_size);
       uint16_t index2 = ((i % ((1u << m_dma_ring_buffer_size) / m_lcd_scale)) % ((1u << m_dma_ring_buffer_size) / m_lcd_scale) + ofs) % (1u << m_dma_ring_buffer_size);
       m_fb_rlut[index1] = m_fb_rlut[index2];
     }
 
     for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++)
-      m_fb_rlut_backup_psram[h][i] = m_fb_rlut[i];
+      m_fb_rlut_backup[h][i] = m_fb_rlut[i];
 
   }
+
+  // start with the LUT of the frame buffer that is scanned out first
+  for (int i = 0; i < (1u << m_dma_ring_buffer_size); i++)
+    m_fb_rlut[i] = m_fb_rlut_backup[m_fb_cur][i];
 
 }
 
@@ -724,11 +683,15 @@ lcd_error_t LCD_DPI::init(uint16_t num_fb, int auto_refresh, int scale) {
       return LCD_BAD_PARAM;
   }
 
-  if ((num_fb > NUM_FB_MAX) || (num_fb < 1))
+  if ((num_fb > LCD_DPI_NUM_FB) || (num_fb < 1))   // the frame buffers are static (LCD_DPI_NUM_FB)
     return LCD_NFB_ERR;
 
+  if (LCD_PHYS_RES_X / scale != LCD_DPI_FB_H || LCD_PHYS_RES_Y / scale != LCD_DPI_FB_W)  // sized for 3x scaling
+    return LCD_BAD_PARAM;
+
   m_num_fb = num_fb;
-  
+  m_fb_rlut = lcd_dpi_fb_rlut;
+
   sem_init(&dma_tx_done, 0, 1);
   sem_init(&m_pageflip_pending, m_num_fb - 1, m_num_fb - 1);
 
@@ -793,13 +756,6 @@ lcd_error_t LCD_DPI::init(uint16_t num_fb, int auto_refresh, int scale) {
       m_fb_psram[h] = 0;
 
 #endif
-  for (int i = 0; i < NUM_FB_MAX; i++) {
-    m_fb_rlut_backup_psram[i] = (uint32_t *) sfe_mem_malloc((1u << m_dma_ring_buffer_size) * 4 /* 4 bytes */);
-    if (!m_fb_rlut_backup_psram[i]) {
-    res = LCD_MEM_ERR;
-    goto bailout;
-    }
-  }
 
 // TODO only when rotated
 #if 0
@@ -894,8 +850,8 @@ lcd_error_t LCD_DPI::get_backbuffer(gbuffer_t* lcd_buffer) {
       }
 
     lcd_buffer->bitdepth = LCD_COLORDEPTH;
-    lcd_buffer->width = 256; //m_screen_width;
-    lcd_buffer->height = 224; //m_screen_height;
+    lcd_buffer->width = m_screen_width;
+    lcd_buffer->height = m_screen_height;
     lcd_buffer->data = m_fb[res];
     lst_returned_back_fb = res;
 
@@ -924,11 +880,11 @@ lcd_error_t LCD_DPI::request_pageflip() {
 #if LCD_GS_INV_UNSUPPORTED
   if (lst_returned_back_fb != -1) {
       uint16_t* fb_tmp = m_fb[lst_returned_back_fb];
-      for (int y = 0; y < 224; y++)
-        for (int x = 0; x < 128; x++) {
-          uint16_t c_tmp = fb_tmp[x + y * 256];
-          fb_tmp[x + y * 256] = fb_tmp[255 - x + y * 256];
-          fb_tmp[255 - x + y * 256] = c_tmp;
+      for (int y = 0; y < m_screen_height; y++)
+        for (int x = 0; x < m_screen_width / 2; x++) {
+          uint16_t c_tmp = fb_tmp[x + y * m_screen_width];
+          fb_tmp[x + y * m_screen_width] = fb_tmp[m_screen_width - 1 - x + y * m_screen_width];
+          fb_tmp[m_screen_width - 1 - x + y * m_screen_width] = c_tmp;
         }
   }
 #endif

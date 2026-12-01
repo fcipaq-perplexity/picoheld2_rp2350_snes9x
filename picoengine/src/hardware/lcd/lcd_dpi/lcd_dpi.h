@@ -90,17 +90,21 @@ class LCD_DPI : public LCD
     volatile int m_fb_cur = 0;
     //mutex_t mut_update_fb;
 
-    // frame buffers
-    color_t m_fb[2][256 /* SNES_WIDTH */ * (224 + 1) /* SNES_HEIGHT + 1 black line*/] __attribute__((aligned(4)));
+    // frame buffers: 240 x 240 (720 / 3), scanned out directly through the rotation LUT
+    #define LCD_DPI_NUM_FB (2)
+    #define LCD_DPI_FB_W   (LCD_PHYS_RES_Y / 3)
+    #define LCD_DPI_FB_H   (LCD_PHYS_RES_X / 3)
+    color_t m_fb[LCD_DPI_NUM_FB][LCD_DPI_FB_W * LCD_DPI_FB_H] __attribute__((aligned(4)));
 #ifdef ENABLE_PSRAM_FB
     color_t* m_fb_psram;
 #endif
     //color_t m_black_line[256 /* SNES_WIDTH */] __attribute__((aligned(4)));
 
-    // rotation LUT
-    uint32_t m_fb_rlut[1024] __attribute__((aligned(4096)));
-    uint32_t m_fb_rlut_backup[1024];
-    uint32_t* m_fb_rlut_backup_psram[NUM_FB_MAX];
+    // rotation LUT: DMA ring buffer, must be aligned to its size (4 kB). It lives outside
+    // the class (lcd_dpi.cpp), so its alignment does not pad the whole LCD_DPI object.
+    uint32_t* m_fb_rlut;
+    // one pristine copy of the LUT per frame buffer, restored on every refresh
+    uint32_t m_fb_rlut_backup[LCD_DPI_NUM_FB][1024];
       
     // color LUT (aka palette)
     #if LCD_COLORDEPTH==8

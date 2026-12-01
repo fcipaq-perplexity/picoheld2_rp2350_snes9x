@@ -42,6 +42,10 @@ The report shows busy/idle time per core (core 0 = emulation, core 1 = audio), t
 - **First 8 kB of WRAM in internal RAM** (`S9xLowRAM`): direct page and stack are the hottest SNES memory, so they don't go through PSRAM. `Memory.RAM[0..0x1FFF]` is only filled when a state is saved.
 - Function placement in RAM follows the profiler output (see `tools/prof_report.py`).
 
+## Display: 240 x 240
+
+The LCD shows 240 x 240 pixels (720 x 720 at 3x). The SNES picture is 256 pixels wide, of which columns 8..247 are shown. The renderer only draws those 240 columns into a 240 x 240 frame buffer that the LCD driver scans out directly; 224 line games are centred with 8 black lines above and below, games using the 239 line (overscan) mode fill the screen. Hi-res modes 5/6 are drawn at half width, interlace shows one field. See `SNES_VIS_*` in `snes9x/gfx.h` and `tools/host_render_test` for the PC test that compares the renderer with the original one.
+
 ## Directory structure
 
 The subdirectories are as follows:

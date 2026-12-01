@@ -3,3 +3,5 @@ build
 .vscode
 .vscode/*
 memmap_custom.ld
+tools/host_render_test/obj_*
+tools/host_render_test/h_*

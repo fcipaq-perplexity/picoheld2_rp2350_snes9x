@@ -72,6 +72,29 @@ typedef struct
 /* External port interface which must be implemented or initialised for each port. */
 extern SGFX GFX;
 
+/* ----- Pico Held 2: 240 x 240 output -----
+ * The LCD shows 240 x 240 pixels. Only SNES columns 8..247 are visible, so the
+ * renderer only ever writes those columns: the screen and z buffers are 240
+ * pixels wide and GFX.Screen / GFX.ZBuffer point 8 pixels before the start of
+ * a row, so SNES x coordinates can be used unchanged. Every write is limited
+ * to [SNES_VIS_LEFT, SNES_VIS_RIGHT) through the clip windows (clip.c) and the
+ * full-row loops in gfx.c.
+ * 224 line games are centred (8 black lines above and below), 239 line games
+ * use rows 0..238 of the frame buffer. */
+#define SNES_VIS_LEFT   8
+#define SNES_VIS_RIGHT  248
+#define SNES_VIS_WIDTH  (SNES_VIS_RIGHT - SNES_VIS_LEFT)
+#define SNES_FB_HEIGHT  240
+
+/* Set by the port before each frame: the 240 x 240 frame buffer (and an
+ * optional separate sub screen buffer of the same size, NULL = use the frame
+ * buffer), and the two 240 x SNES_HEIGHT_EXTENDED z buffers. */
+extern uint8_t* S9xFrameBuffer;
+extern uint8_t* S9xSubFrameBuffer;
+extern uint8_t* S9xZBufferMem;
+extern uint8_t* S9xSubZBufferMem;
+void S9xSetFrameBuffers(uint8_t* fb, uint8_t* sub_fb);
+
 typedef struct
 {
    struct

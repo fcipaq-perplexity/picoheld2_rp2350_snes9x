@@ -488,9 +488,7 @@ void __not_in_flash_func(S9xSetPPU)(uint8_t Byte, uint16_t Address)
          {
             if (Byte & 0x04)
             {
-               /* 239 line mode stays disabled: the LCD driver's framebuffers (lcd_dpi.h, m_fb) and its
-                * scanout table only hold 224 lines (+1 black line), and the Z buffers are sized for 224 too */
-               //PPU.ScreenHeight = SNES_HEIGHT_EXTENDED;
+               PPU.ScreenHeight = SNES_HEIGHT_EXTENDED;
                if (IPPU.DoubleHeightPixels)
                   IPPU.RenderedScreenHeight = PPU.ScreenHeight << 1;
                else
