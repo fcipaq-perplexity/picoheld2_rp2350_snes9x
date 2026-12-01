@@ -36,13 +36,18 @@ python3 tools/prof_report.py --port /dev/ttyACM0 build-prof/SNES.elf    # needs 
 python3 tools/prof_report.py --log serial_capture.txt build-prof/SNES.elf
 ```
 
-The report shows busy/idle time per core (core 0 = 65816 and rendering, core 1 = SPC700 and audio), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
+The report shows busy/idle time per core (core 0 = 65816 and rendering, core 1 = SPC700, audio and part of the rendering), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
 
 ## Performance notes
 
 - **SPC700 on core 1** (CMake option `APU_ON_CORE1`, default ON): the sound CPU runs in parallel with the 65816. Core 0 publishes its cycle count after every instruction and core 1 runs the SPC700 up to that point, so the APU never runs ahead of the CPU. When the 65816 accesses the APU ports ($2140-$217F) it first waits until the APU has caught up, so port communication behaves as in the original lockstep code. The SPC700 timers and the audio mixing (in small chunks) also run on core 1. Build with `-DAPU_ON_CORE1=OFF` to get the old lockstep behaviour back for comparison.
 - **First 8 kB of WRAM in internal RAM** (`S9xLowRAM`): direct page and stack are the hottest SNES memory, so they don't go through PSRAM. `Memory.RAM[0..0x1FFF]` is only filled when a state is saved.
+- **Rendering on both cores** (CMake option `RENDER_ON_CORE1`, default ON): every batch of lines the PPU renderer draws is split; core 0 draws the upper part, core 1 the lower part at the same time (emulation is stopped meanwhile, so the result is identical to one core). Core 1 runs a second copy of the renderer (`snes9x/render_core1.c`) with its own render state. If core 1 is busy, core 0 draws the rest itself; the split adapts to the speed of both cores. The tile cache has separate slots per colour depth so both cores can fill it at once.
 - Function placement in RAM follows the profiler output (see `tools/prof_report.py`).
+
+## Crash reports
+
+The machine holds its own power on, so a reset (watchdog, lockup) used to switch it off silently. `debug/crash.c` catches HardFaults on both cores, hangs (watchdog about to expire), core 1 not responding and panics, keeps the power on and shows a report on the screen and over USB serial (every 2 s) with the registers, fault status and the emulated CPU program counters. Look up `pc`/`lr` with `arm-none-eabi-addr2line -f -e SNES.elf <address>` (use the ELF of the exact build). After 2 minutes the machine switches off.
 
 ## Display: 240 x 240
 
@@ -66,6 +71,9 @@ Well... Snes9x :)
 
 ### profiler
 On-device PC sampling profiler (see Profiling)
+
+### debug
+Crash / hang reporter (see Crash reports)
 
 ### tools
 `prof_report.py` (profiler report) and `host_render_test` (PC test of the renderer)

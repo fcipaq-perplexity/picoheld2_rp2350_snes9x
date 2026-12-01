@@ -58,6 +58,7 @@ extern "C" {
 #include "snes9x/save.h"
 #include "snes9x/gfx.h"
 #include "snes9x/apu_core1.h"
+#include "snes9x/render_core1.h"
 }
 
 #define AUDIO_ENABLE
@@ -236,7 +237,7 @@ extern "C" void S9xAPUCore1Stalled(void)
 #error "APU_ON_CORE1 needs AUDIO_ENABLE (core 1 is only started for audio)"
 #endif
 
-#define MIX_CHUNK 64  // stereo sample values mixed per step, so core 1 keeps running the SPC700 in between
+#define MIX_CHUNK 32  // stereo sample values mixed per step, so core 1 keeps running the SPC700 (and picks up render jobs) in between
 
 void core1task() {
   flash_safe_execute_core_init();
@@ -267,6 +268,15 @@ void core1task() {
 #if APU_ON_CORE1
     if (S9xAPUCore1PollPause())
       continue;
+#endif
+#if RENDER_ON_CORE1
+    // core 0 hands over part of each batch of lines (snes9x/render_core1.h)
+    if (S9xRenderCore1Poll()) {
+      prof_set_idle(false);
+      continue;
+    }
+#endif
+#if APU_ON_CORE1
     busy = S9xAPUCore1Run() > 0;
 #endif
 

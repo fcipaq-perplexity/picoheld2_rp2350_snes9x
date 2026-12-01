@@ -47,6 +47,18 @@ typedef struct
    ClipData*   pCurrentClip;
    uint32_t    Mode7Mask;
    uint32_t    Mode7PriorityMask;
+   uint8_t     r212c;
+   uint8_t     r212d;
+   uint8_t     r2130;
+   uint8_t     r2131;
+   bool        Pseudo;
+} SGFX;
+
+/* Sprite tables, built by S9xSetupOBJ before rendering and only read while
+ * rendering. Kept out of SGFX so the render state (GFX) is small enough to give
+ * each render core its own copy (see render_core1.c). */
+typedef struct
+{
    uint8_t     OBJWidths[128];
    uint8_t     OBJVisibleTiles[128];
 
@@ -61,13 +73,14 @@ typedef struct
          uint8_t Line;
       } OBJ[32];
    } OBJLines [SNES_HEIGHT_EXTENDED];
+} SGFXOBJ;
 
-   uint8_t     r212c;
-   uint8_t     r212d;
-   uint8_t     r2130;
-   uint8_t     r2131;
-   bool        Pseudo;
-} SGFX;
+extern SGFXOBJ GFXOBJ;
+
+/* Render lines starty..endy of the current batch (everything S9xUpdateScreen does
+ * after its setup). Uses only the render state in GFX/TBG, so a second copy of the
+ * renderer with its own GFX/TBG can run it on core 1 for other lines. */
+void S9xRenderLines(uint32_t starty, uint32_t endy);
 
 /* External port interface which must be implemented or initialised for each port. */
 extern SGFX GFX;
@@ -135,7 +148,9 @@ typedef struct
    int16_t CentreY;
 } SLineMatrixData;
 
-extern SBG BG;
+extern SLineData LineData[240];
+extern SLineMatrixData LineMatrixData[240];
+extern SBG TBG;   /* tile renderer state of the current layer (was BG) */
 extern uint16_t DirectColourMaps [8][256];
 
 /* Could use BSWAP instruction on Intel port... */

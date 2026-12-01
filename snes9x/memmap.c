@@ -251,7 +251,7 @@ static char* Safe(const char* s)
 /* This function allocates and zeroes all the memory needed by the emulator                   */
 /**********************************************************************************************/
 
-uint8_t TileCached[MAX_2BIT_TILES];
+uint8_t TileCached[TILE_CACHE_SLOTS];
 #ifdef DISABLE_TILE_CACHE
 uint8_t TileCache[MAX_2BIT_TILES];
 #endif
@@ -268,7 +268,7 @@ bool S9xInitMemory(void)
 #else
    IPPU.TileCache = (uint8_t*) sfe_mem_malloc(MAX_2BIT_TILES * 128);  // 512kB
 #endif
-   IPPU.TileCached = (uint8_t*) TileCached;  // 4kB
+   IPPU.TileCached = (uint8_t*) TileCached;  // 7 kB (per colour depth, see TILE_CACHE_BASE)
    bytes0x2000 = (uint8_t*) sfe_mem_malloc(0x2000);  // 8 kB
    Memory.PSRAM   = (uint8_t*) sfe_mem_malloc(MAX_ROM_SIZE);   // 5MB  // This is where the ROM goes if loaded to PSRAM
 

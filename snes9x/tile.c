@@ -27,10 +27,17 @@ static uint32_t TailMask [5] =
 #endif
 };
 
-static uint32_t odd_high[4][16];
-static uint32_t odd_low[4][16];
-static uint32_t even_high[4][16];
-static uint32_t even_low[4][16];
+/* built once by S9xBuildTileBitmasks, shared by both render cores */
+extern uint32_t odd_high[4][16];
+extern uint32_t odd_low[4][16];
+extern uint32_t even_high[4][16];
+extern uint32_t even_low[4][16];
+#ifndef RENDER_CORE1_COPY
+uint32_t odd_high[4][16];
+uint32_t odd_low[4][16];
+uint32_t even_high[4][16];
+uint32_t even_low[4][16];
+#endif
 
 void S9xBuildTileBitmasks(void)
 {
@@ -140,7 +147,7 @@ static uint8_t __not_in_flash_func(ConvertTile)(uint8_t* pCache, uint32_t TileAd
    uint32_t p2;
    uint8_t pix;
 
-   switch (BG.BitShift)
+   switch (TBG.BitShift)
    {
    case 8:
       for (line = 8; line != 0; line--, tp += 2)
@@ -240,7 +247,7 @@ static uint8_t __not_in_flash_func(ConvertTile)(uint8_t* pCache, uint32_t TileAd
       }
       break;
    }
-   return non_zero ? (0x10|BG.Depth) : BLANK_TILE;
+   return non_zero ? (0x10|TBG.Depth) : BLANK_TILE;
 }
 
 #define PLOT_PIXEL(screen, pixel) (pixel)

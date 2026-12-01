@@ -1699,7 +1699,7 @@ static void CommonPPUReset()
    IPPU.RenderThisFrame = true;
    IPPU.DirectColourMapsNeedRebuild = true;
    IPPU.FrameCount = 0;
-   memset(IPPU.TileCached, 0, MAX_2BIT_TILES);
+   memset(IPPU.TileCached, 0, TILE_CACHE_SLOTS);
    IPPU.FirstVRAMRead = false;
    IPPU.Interlace = false;
    IPPU.DoubleWidthPixels = false;

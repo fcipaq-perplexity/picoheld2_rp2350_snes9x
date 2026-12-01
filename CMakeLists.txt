@@ -44,6 +44,12 @@ if (APU_ON_CORE1)
     target_compile_definitions(SNES PRIVATE APU_ON_CORE1=1)
 endif()
 
+# Render each batch of lines on both cores
+option(RENDER_ON_CORE1 "Split rendering between core 0 and core 1" ON)
+if (RENDER_ON_CORE1)
+    target_compile_definitions(SNES PRIVATE RENDER_ON_CORE1=1)
+endif()
+
 # Statistical profiler: cmake -DSNES_PROFILE=ON ..  (see tools/prof_report.py)
 option(SNES_PROFILE "Build with the PC sampling profiler" OFF)
 if (SNES_PROFILE)

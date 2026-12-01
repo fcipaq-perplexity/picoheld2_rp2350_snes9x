@@ -11,6 +11,19 @@
 #include "display.h"
 #include "cpuexec.h"
 #include "ppu.h"
+#if RENDER_ON_CORE1
+#include <pthread.h>
+#include "render_core1.h"
+static volatile int core1_run = 1;
+static void* core1_thread(void* arg)
+{
+   (void) arg;
+   while (core1_run)
+      if (!S9xRenderCore1Poll())
+         ; /* spin like core 1 does */
+   return NULL;
+}
+#endif
 
 static int frame_no;
 bool overclock_cycles = false;
@@ -98,6 +111,12 @@ int main(int argc, char** argv)
    if (!LoadROM(NULL)) { printf("LoadROM failed\n"); return 1; }
    S9xSetPlaybackRate(Settings.SoundPlaybackRate);
 
+#if RENDER_ON_CORE1
+   extern int render_test_share, render_test_serial;
+   if (getenv("SHARE")) { render_test_share = atoi(getenv("SHARE")); render_test_serial = 1; core1_run = 0; }
+   pthread_t th;
+   pthread_create(&th, NULL, core1_thread, NULL);
+#endif
    static int16_t snd[4096];
    int violations = 0, modes = 0;
    for (frame_no = 0; frame_no < frames; frame_no++)
@@ -130,6 +149,12 @@ int main(int argc, char** argv)
 #endif
       violations += check_guard(fb, fbsz, "fb") + check_guard(zb, zsz, "zbuf") + check_guard(szb, zsz, "subzbuf");
    }
+#if RENDER_ON_CORE1
+   core1_run = 0;
+   pthread_join(th, NULL);
+   printf("split: batches %u single %u taken_back %u share %u/256\n", S9xRenderSplitStats.batches,
+          S9xRenderSplitStats.single, S9xRenderSplitStats.taken_back, S9xRenderSplitStats.share);
+#endif
    fclose(out);
    printf("frames %d modes 0x%x violations %d\n", frames, modes, violations);
    return violations ? 3 : 0;

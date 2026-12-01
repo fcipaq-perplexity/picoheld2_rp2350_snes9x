@@ -7,6 +7,8 @@ target_sources(
     snes9x_rp2350
     INTERFACE ${CMAKE_CURRENT_LIST_DIR}/apu_blargg.c
               ${CMAKE_CURRENT_LIST_DIR}/apu_core1.c
+              ${CMAKE_CURRENT_LIST_DIR}/render_core1.c
+              ${CMAKE_CURRENT_LIST_DIR}/render_split.c
 			  ${CMAKE_CURRENT_LIST_DIR}/clip.c
               ${CMAKE_CURRENT_LIST_DIR}/dma.c
               ${CMAKE_CURRENT_LIST_DIR}/getset.c

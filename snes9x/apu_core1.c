@@ -11,6 +11,7 @@
 #include "cpuexec.h"
 #include "hardware/sync.h"
 #include "hardware/timer.h"
+#include "render_core1.h"
 #include "pico/platform.h"
 
 /* max. SPC700 instructions per call of S9xAPUCore1Run, so core 1 can interleave audio mixing */
@@ -167,6 +168,12 @@ int __not_in_flash_func(S9xAPUCore1Run)(void)
 
    while ((int32_t) (apu_line_base + (uint32_t) APU.Cycles - target) <= 0 && n < APU_SLICE)
    {
+#if RENDER_ON_CORE1
+      /* core 0 waits for its render job: hand over at once (the APU has nothing
+       * to do anyway, emulation is stopped while the batch is drawn) */
+      if (S9xRenderJobState == RENDER_JOB_POSTED)
+         break;
+#endif
       if (*(volatile bool*) &IAPU.APUExecuting)
       {
          APU_EXECUTE1();
