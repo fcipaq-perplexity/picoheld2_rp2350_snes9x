@@ -214,26 +214,23 @@ static INLINE uint16_t COLOR_SUB(uint16_t C1, uint16_t C2)
 	return retval;
 }
 
-#ifdef NO_ZERO_LUT
+/* Subtract and halve. The original code looked the result up in a 128 kB table
+ * (GFX.ZERO), which this port never allocates - GFX.ZERO was NULL and any game
+ * using subtractive half colour math crashed (e.g. Donkey Kong Country). This
+ * computes exactly what the table contained (see the disabled code in
+ * S9xInitGFX): for each colour field of the index, keep it without its top bit
+ * if the top bit is set (the subtraction did not go negative), else 0. */
 static INLINE uint16_t COLOR_SUB1_2(uint16_t C1, uint16_t C2)
 {
-   // if the top bit of the color value is zero then the value is zero, otherwise its just the value
-   int C = (((C1) | RGB_HI_BITS_MASKx2) - ((C2) & RGB_REMOVE_LOW_BITS_MASK)) >> 1;
-   int r, g, b;
-   DECOMPOSE_PIXEL(C, r, g, b);
-   if (r & 0x10)
-      r = 0;
-   if (g & GREEN_HI_BIT)
-      g = 0;
-   if (b & 0x10)
-      b = 0;
-   return BUILD_PIXEL(r, g, b);
+   uint32_t C = ((((uint32_t) C1) | RGB_HI_BITS_MASKx2) - (((uint32_t) C2) & RGB_REMOVE_LOW_BITS_MASK)) >> 1;
+   uint32_t r = (C >> 11) & 0x1f;          /* BUILD_PIXEL2 layout: 5 / 6 / 5 bits */
+   uint32_t g = (C >> 5) & 0x3f;
+   uint32_t b = C & 0x1f;
+   r = (r & 0x10) ? (r & ~0x10u) : 0;
+   g = (g & GREEN_HI_BIT) ? (g & ~(uint32_t) GREEN_HI_BIT) : 0;
+   b = (b & 0x10) ? (b & ~0x10u) : 0;
+   return (uint16_t) BUILD_PIXEL2(r, g, b);
 }
-#else
-#define COLOR_SUB1_2(C1, C2) \
-GFX.ZERO [(((C1) | RGB_HI_BITS_MASKx2) - \
-           ((C2) & RGB_REMOVE_LOW_BITS_MASK)) >> 1]
-#endif
 
 typedef void (*NormalTileRenderer)(uint32_t Tile, int32_t Offset, uint32_t StartLine, uint32_t LineCount);
 typedef void (*ClippedTileRenderer)(uint32_t Tile, int32_t Offset, uint32_t StartPixel, uint32_t Width, uint32_t StartLine, uint32_t LineCount);
