@@ -154,8 +154,8 @@ int main(int argc, char** argv)
 #if RENDER_ON_CORE1
    core1_run = 0;
    pthread_join(th, NULL);
-   printf("split: batches %u single %u taken_back %u share %u/256\n", S9xRenderSplitStats.batches,
-          S9xRenderSplitStats.single, S9xRenderSplitStats.taken_back, S9xRenderSplitStats.share);
+   printf("split: batches %u single %u taken_back %u share %u/256 min_us %u\n", S9xRenderSplitStats.batches,
+          S9xRenderSplitStats.single, S9xRenderSplitStats.taken_back, S9xRenderSplitStats.share, S9xRenderSplitStats.min_us);
 #endif
    fclose(out);
    printf("frames %d modes 0x%x violations %d\n", frames, modes, violations);

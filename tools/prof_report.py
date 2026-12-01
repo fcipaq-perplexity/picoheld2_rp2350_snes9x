@@ -81,6 +81,8 @@ def parse_dump(lines):
                 d["frames"], d["rendered"] = int(p[2]), int(p[4])
             elif p[1] == "xip":
                 d["xip_hit"], d["xip_acc"] = int(p[3]), int(p[5])
+            elif p[1] == "render_split":
+                d["split"] = dict(zip(p[2::2], (int(x) for x in p[3::2])))
             elif p[1] == "region":
                 d["regions"][int(p[2])] = (int(p[4], 16), int(p[6]))
             elif p[1] == "core":
@@ -171,6 +173,12 @@ def main():
         print(f"XIP cache (flash code + PSRAM data): {d['xip_acc'] / secs / 1e6:.1f} M accesses/s, "
               f"hit rate {pct(d['xip_hit'], d['xip_acc']):.2f}%, {miss / secs / 1e6:.2f} M misses/s")
 
+    if d.get("split"):
+        sp = d["split"]
+        total = sp["batches"] + sp["single"]
+        print(f"Render split: {sp['batches']} of {total} batches on both cores, core 1 share "
+              f"{100 * sp['share'] / 256:.0f}%, {sp['taken_back']} taken back by core 0, "
+              f"min batch {sp['min_us']} us")
     func_total = {}
     for core in sorted(d["cores"]):
         c = d["cores"][core]

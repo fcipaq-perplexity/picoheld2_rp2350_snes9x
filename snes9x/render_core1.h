@@ -52,6 +52,7 @@ typedef struct
    uint32_t single;      /* batches too small to split */
    uint32_t taken_back;  /* parts core 0 rendered itself because core 1 was late */
    uint32_t share;       /* current share of lines for core 1, in 1/256 */
+   uint32_t min_us;      /* batches estimated below this (us on one core) are not split; adapts */
 } render_split_stats_t;
 
 extern render_split_stats_t S9xRenderSplitStats;

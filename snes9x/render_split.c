@@ -31,6 +31,13 @@ static uint32_t RENDER_TIME_US(void)
 
 /* batches with fewer lines are not worth the hand-over */
 #define RENDER_SPLIT_MIN_LINES 16
+/* ... nor batches that take less than this on core 0 alone (estimated from the
+ * measured time per line): the hand-over and core 1 starting with cold code
+ * would cost more than they save. Many small batches come from games that change
+ * PPU registers in the middle of the frame. */
+#ifndef RENDER_SPLIT_MIN_US
+#define RENDER_SPLIT_MIN_US 250
+#endif
 /* share of lines for core 1, in 1/256: start value and limits */
 #define RENDER_SHARE_START 96
 #define RENDER_SHARE_MIN   16
@@ -47,7 +54,10 @@ static uint32_t job_time_us;
 #define JOB_LOAD()      __atomic_load_n(&S9xRenderJobState, __ATOMIC_ACQUIRE)
 #define JOB_STORE(v)    __atomic_store_n(&S9xRenderJobState, (v), __ATOMIC_RELEASE)
 
-render_split_stats_t S9xRenderSplitStats = { 0, 0, 0, RENDER_SHARE_START };
+render_split_stats_t S9xRenderSplitStats = { 0, 0, 0, RENDER_SHARE_START, RENDER_SPLIT_MIN_US };
+
+/* time per line on core 0, in 1/256 us (running average) */
+static uint32_t line_time_c0 = 0;
 
 #ifdef RENDER_SPLIT_TEST
 /* host test only: fixed share, and core 1's part run right here (deterministic) */
@@ -83,12 +93,19 @@ bool __not_in_flash_func(S9xRenderCore1Poll)(void)
 void __not_in_flash_func(S9xRenderLinesSplit)(uint32_t starty, uint32_t endy)
 {
    uint32_t lines = endy - starty + 1;
-   uint32_t lines1, split, t0, t_core0, t_core1;
+   uint32_t lines1, split, t0, t_core0, t_core1, t_wall, est_single;
 
-   if (starty > endy || lines < RENDER_SPLIT_MIN_LINES)
+   if (starty > endy || lines < RENDER_SPLIT_MIN_LINES ||
+       ((lines * line_time_c0) >> 8) < S9xRenderSplitStats.min_us)
    {
       S9xRenderSplitStats.single++;
+      t0 = RENDER_TIME_US();
       S9xRenderLines(starty, endy);
+      if (starty <= endy)
+      {
+         uint32_t c = ((RENDER_TIME_US() - t0) << 8) / lines;
+         line_time_c0 += ((int32_t) c - (int32_t) line_time_c0) / 8;
+      }
       return;
    }
 
@@ -117,6 +134,7 @@ void __not_in_flash_func(S9xRenderLinesSplit)(uint32_t starty, uint32_t endy)
    t0 = RENDER_TIME_US();
    S9xRenderLines(starty, split - 1);
    t_core0 = RENDER_TIME_US() - t0;
+   est_single = (lines * line_time_c0) >> 8;   /* what one core would have needed */
 
    if (claim(RENDER_JOB_CORE0))
    {
@@ -129,14 +147,34 @@ void __not_in_flash_func(S9xRenderLinesSplit)(uint32_t starty, uint32_t endy)
 
    while (JOB_LOAD() != RENDER_JOB_DONE)
       ;
+   t_wall = RENDER_TIME_US() - t0;
    t_core1 = job_time_us;
    JOB_STORE(RENDER_JOB_IDLE);
    S9xRenderSplitStats.batches++;
+
+   /* Did it pay? If the split batch took as long as one core would have, raise
+    * the minimum batch time towards this batch; otherwise slowly lower it again. */
+   if (est_single)
+   {
+      uint32_t min_us = S9xRenderSplitStats.min_us;
+      if (t_wall >= est_single)
+      {
+         uint32_t target = est_single + est_single / 4;
+         if (target > min_us)
+            min_us += (target - min_us) / 4 + 1;
+      }
+      else if (min_us > RENDER_SPLIT_MIN_US)
+         min_us -= (min_us >> 6) + 1;
+      if (min_us < RENDER_SPLIT_MIN_US)
+         min_us = RENDER_SPLIT_MIN_US;
+      S9xRenderSplitStats.min_us = min_us;
+   }
 
    /* balance: aim for equal finish times, from the time per line of each core */
    if (t_core0 > 20 && t_core1 > 20)
    {
       uint32_t c0 = (t_core0 << 8) / (lines - lines1);   /* time per line, 1/256 us */
+      line_time_c0 += ((int32_t) c0 - (int32_t) line_time_c0) / 8;
       uint32_t c1 = (t_core1 << 8) / lines1;
       uint32_t ideal = (c0 << 8) / (c0 + c1);           /* share for core 1 */
       int32_t share = (int32_t) S9xRenderSplitStats.share;

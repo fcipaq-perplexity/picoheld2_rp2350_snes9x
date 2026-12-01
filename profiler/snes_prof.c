@@ -18,6 +18,7 @@
 #include "hardware/watchdog.h"
 
 #include "sparkfun_pico/sfe_pico.h"
+#include "snes9x/render_core1.h"
 
 #ifndef PROF_SAMPLE_HZ
 #define PROF_SAMPLE_HZ 10007   /* prime, so it does not alias with the 50 Hz frame loop */
@@ -202,6 +203,13 @@ void prof_dump(void)
            (unsigned long long) t_accum_us);
     printf("#PROF frames %lu rendered %lu\n", (unsigned long) frames, (unsigned long) frames_rendered);
     printf("#PROF xip hit %llu acc %llu\n", (unsigned long long) xip_hit_accum, (unsigned long long) xip_acc_accum);
+#if RENDER_ON_CORE1
+    printf("#PROF render_split batches %lu single %lu taken_back %lu share %lu min_us %lu\n",
+           (unsigned long) S9xRenderSplitStats.batches, (unsigned long) S9xRenderSplitStats.single,
+           (unsigned long) S9xRenderSplitStats.taken_back, (unsigned long) S9xRenderSplitStats.share,
+           (unsigned long) S9xRenderSplitStats.min_us);
+    S9xRenderSplitStats.batches = S9xRenderSplitStats.single = S9xRenderSplitStats.taken_back = 0;
+#endif
     for (int r = 0; r < REG_COUNT; r++)
         printf("#PROF region %d base %08lx size %lu\n", r, (unsigned long) regions[r].base,
                (unsigned long) regions[r].size);
