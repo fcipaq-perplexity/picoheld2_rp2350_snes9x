@@ -36,7 +36,7 @@ enum {
 
 typedef enum {
   LCD_SUCCESS = 0,  		/**< @brief Command completed successfully */
-  LCD_UNKNOWN_ERROR = -1,   /**< @brief An unknown error occured. */
+  LCD_UNKNOWN_ERROR = -1,   /**< @brief An unknown error occurred. */
   LCD_NOT_INIT = -3,   		/**< @brief The LCD interface has not yet
                              * been setup.*/
   LCD_DMA_ERR = -4,			/**< @brief An error has occcured setup up or

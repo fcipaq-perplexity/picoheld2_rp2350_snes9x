@@ -389,7 +389,7 @@ int read_image_to_gbuf(char* filename, gbuffer_t fb) {
 
   fr = em_f_read(buf, size, &br);
   if (!fr || br != size) {
-    em_printf("Read error occured. FR is: %d\n", fr);
+    em_printf("Read error occurred. FR is: %d\n", fr);
     ret = ERR_SD_READING;
   }    
 
@@ -850,7 +850,7 @@ int load_rom_from_sd(char* filename, gbuffer_t fb) {
     buf += bytes_read;
     unread_bytes -= bytes_read;
     if (!fr && unread_bytes) {
-      em_printf("Read error occured, still %d unread bytes. FR is: %d\n", (int) unread_bytes, fr);
+      em_printf("Read error occurred, still %d unread bytes. FR is: %d\n", (int) unread_bytes, fr);
       ret = ERR_SD_READING;
       goto bailout;
     }

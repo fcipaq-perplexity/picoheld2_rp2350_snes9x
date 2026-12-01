@@ -25,11 +25,11 @@
 
 /* ========================= definitions ========================= */
 // Communication
-#define PWR_ON_UNKOWN 0
+#define PWR_ON_UNKNOWN 0
 #define PWR_ON_BAT 1
 #define PWR_ON_GRD 2
 
-#define PWR_BAT_LVL_UNKOWN 255
+#define PWR_BAT_LVL_UNKNOWN 255
 
 /* ====================== function declarations ====================== */
 int pwr_init();

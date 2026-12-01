@@ -76,7 +76,7 @@ void lcd_spi_send(const uint8_t* init_seq) {
         sleep_ms(init_seq[pos]);
       break;
       default:
-        // unkown instruction
+        // unknown instruction
         //printf("Error in LCD init sequence: illegal instruction");
         assert(0);
       break;

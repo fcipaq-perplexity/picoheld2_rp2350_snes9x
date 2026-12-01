@@ -29,7 +29,7 @@
   * glitches
   * With FRR the framerate is fixed. Advantage: no visible artifacts will
   * occur, no matter how low the framerate is.
-  * Disadvante: if only using double buffering, then if you miss a frame
+  * Disadvantage: if only using double buffering, then if you miss a frame
   * by only a few us, then you'll have to wait an entire frame. So
   * triple buffering is almost mandatory, eating up more ram...
  */

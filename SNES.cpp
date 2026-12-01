@@ -82,13 +82,13 @@ mutex_t audio_generate;
 
 // sound
 #define AUDIO_BUF_MARGIN 108 / 100
-#define NUM_ADUDIO_BUF (3)
+#define NUM_AUDIO_BUF (3)
 #define AUDIO_SAMPLE_RATE (16000)  // 32000 is (of course) slower and needs more RAM
 #define AUDIO_LOW_PASS_RANGE ((60 * 65536) / 100)
 #ifdef AUDIO_ENABLE
 // Not in SCRATCH_Y any more: 2070 bytes + the 2 kB main stack do not fit into the 4 kB bank
 // (SDK 2.1.1 silently let the stack overlap the buffer, SDK 2.2.0 refuses to link).
-int16_t audio_buf[NUM_ADUDIO_BUF][AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / TARGET_FPS]  __attribute__((aligned(4))); // 2 kb
+int16_t audio_buf[NUM_AUDIO_BUF][AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / TARGET_FPS]  __attribute__((aligned(4))); // 2 kb
 #endif
 
 // misc
@@ -253,7 +253,7 @@ void core1task() {
             audio_buf[cur_audio_buf][i] = audio_buf_9x[i * 2] / (6 - emulator_state.volume / 2);
 
           cur_audio_buf++;
-          cur_audio_buf %= NUM_ADUDIO_BUF;
+          cur_audio_buf %= NUM_AUDIO_BUF;
           audio_state = AUDIO_ENQUEUE;
         }
         break;

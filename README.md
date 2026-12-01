@@ -7,7 +7,7 @@ It's based on Ducalex's Snes9x port for the Retro-Go project (https://github.com
 
 ## Overview
 
-It's a Snes emulator running on the RP2350 microcontroller with just 520 KB of internal RAM and 8 MB PSRAM.
+It's a SNES emulator running on the RP2350 microcontroller with just 520 KB of internal RAM and 8 MB PSRAM.
 It features a UI to configure the emulator, load and save games, and to load ROM files (from SD card into PSRAM).
 The target framerate is locked at 50 Hz. However, only a few games can consistently achieve this framerate. For less demanding titles like Super Mario World you get about 30-50 fps. More demanding games might cause framerates of 20 fps and below.
 
@@ -36,7 +36,7 @@ python3 tools/prof_report.py --port /dev/ttyACM0 build-prof/SNES.elf    # needs 
 python3 tools/prof_report.py --log serial_capture.txt build-prof/SNES.elf
 ```
 
-The report shows busy/idle time per core (core 0 = emulation, core 1 = audio), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
+The report shows busy/idle time per core (core 0 = 65816 and rendering, core 1 = SPC700 and audio), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
 
 ## Performance notes
 
@@ -52,25 +52,33 @@ The LCD shows 240 x 240 pixels (720 x 720 at 3x). The SNES picture is 256 pixels
 
 The subdirectories are as follows:
 
-### emmugr
-emulator manager - everything related to the emulator like loading/saving and parts of the HAL (TODO: tidy up :) )
+### emumgr
+Emulator manager - everything related to the emulator like loading/saving and parts of the HAL (TODO: tidy up :) )
 
 ### pico_fatfs
 FatFS implementation (see credits below)
 
 ### picoengine
-The actucal hardware engine handling all hardware stuff like LCD driver, sound, input power managment and so on (see https://github.com/fcipaq/picoengine)
+The actual hardware engine handling all hardware stuff like LCD driver, sound, input, power management and so on (see https://github.com/fcipaq/picoengine)
 
 ### snes9x
 Well... Snes9x :)
 
-### sparkfun_pico
+### profiler
+On-device PC sampling profiler (see Profiling)
 
+### tools
+`prof_report.py` (profiler report) and `host_render_test` (PC test of the renderer)
+
+### artifacts
+Prebuilt, flashable builds
+
+### sparkfun_pico
 PSRAM driver (see credits below)
 
 ## Credits
 
-Special thanks go all Snes9x collaborators (Snes9x), Ducalex (port to MCU), Sparkfun (PSRAM driver), the FatFS team (https://elm-chan.org/fsw/ff/) and Elehobica (Pico FatFS, https://github.com/elehobica/pico_fatfs)
+Special thanks go to all Snes9x contributors (Snes9x), Ducalex (port to MCU), Sparkfun (PSRAM driver), the FatFS team (https://elm-chan.org/fsw/ff/) and Elehobica (Pico FatFS, https://github.com/elehobica/pico_fatfs)
 
 
 Enjoy! :)
