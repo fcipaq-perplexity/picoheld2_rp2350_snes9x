@@ -2025,17 +2025,17 @@ void emumgr_menu(gbuffer_t fb) {
 
             break;
           case 3:
-            // colour math only (default) -> shared -> PSRAM -> ...
+            // shared (default) -> PSRAM for colour math -> PSRAM -> ...  (SUBSCREEN_* in snes9x/gfx.h)
             emulator_state.subscreen_mode = (emulator_state.subscreen_mode + 1) % 3;
 
             strcpy(char_tmp, str_subscreen_mem);
             strcat(char_tmp, ": ");
-            if (emulator_state.subscreen_mode == 2)
+            if (emulator_state.subscreen_mode == SUBSCREEN_SEPARATE)
               strcat(char_tmp, str_subscreen_psram);
-            else if (emulator_state.subscreen_mode == 1)
-              strcat(char_tmp, str_subscreen_shared);
-            else
+            else if (emulator_state.subscreen_mode == SUBSCREEN_COLOUR_MATH)
               strcat(char_tmp, str_subscreen_auto);
+            else
+              strcat(char_tmp, str_subscreen_shared);
             char_tmp[strlen(char_tmp) + 1] = terminatorstring;
             message(char_tmp, true, MESSAGE_DELAY_SHORT, fb_saved);
 

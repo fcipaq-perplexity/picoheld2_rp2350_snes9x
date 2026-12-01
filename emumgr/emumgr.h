@@ -36,7 +36,7 @@ typedef struct {
   bool show_fps;
   bool manual_framedrop;
   bool copy_rom_to_flash;
-  int subscreen_mode;   // SUBSCREEN_* (snes9x/gfx.h): 0 = separate buffer only with colour math (default)
+  int subscreen_mode;   // SUBSCREEN_* (snes9x/gfx.h): 0 = shared (default), 1 = PSRAM for colour math, 2 = PSRAM
   bool vsync;
   int region;
 } emulator_state_t;

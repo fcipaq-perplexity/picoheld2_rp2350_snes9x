@@ -108,14 +108,15 @@ extern uint8_t* S9xZBufferMem;
 extern uint8_t* S9xSubZBufferMem;
 void S9xSetFrameBuffers(uint8_t* fb, uint8_t* sub_fb);
 
-/* Where the sub screen is drawn. Sharing the frame buffer saves the PSRAM
- * traffic of a separate buffer, but is wrong in some cases of colour math.
- * The sub screen is only drawn for batches with colour math, so by default
- * only those use the separate buffer (sub_fb of S9xSetFrameBuffers). */
+/* Where the sub screen is drawn. Sharing the frame buffer avoids the PSRAM
+ * traffic of a separate buffer (sub_fb of S9xSetFrameBuffers) and is fine for
+ * most games, but wrong in some cases of colour math. The separate buffer can
+ * cost a lot of speed (Super Mario World intro: 50 -> 25 fps even with
+ * SUBSCREEN_COLOUR_MATH), so sharing is the default. */
 enum
 {
-   SUBSCREEN_COLOUR_MATH = 0,   /* separate buffer for batches with colour math (default) */
-   SUBSCREEN_SHARED      = 1,   /* always share the frame buffer */
+   SUBSCREEN_SHARED      = 0,   /* always share the frame buffer (default) */
+   SUBSCREEN_COLOUR_MATH = 1,   /* separate buffer only for batches with colour math */
    SUBSCREEN_SEPARATE    = 2    /* always the separate buffer */
 };
 extern int S9xSubScreenMode;

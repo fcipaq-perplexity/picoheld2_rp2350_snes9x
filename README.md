@@ -43,7 +43,11 @@ The report shows busy/idle time per core (core 0 = 65816 and rendering, core 1 =
 - **SPC700 on core 1** (CMake option `APU_ON_CORE1`, default ON): the sound CPU runs in parallel with the 65816. Core 0 publishes its cycle count after every instruction and core 1 runs the SPC700 up to that point, so the APU never runs ahead of the CPU. When the 65816 accesses the APU ports ($2140-$217F) it first waits until the APU has caught up, so port communication behaves as in the original lockstep code. The SPC700 timers and the audio mixing (in small chunks) also run on core 1. Build with `-DAPU_ON_CORE1=OFF` to get the old lockstep behaviour back for comparison.
 - **First 8 kB of WRAM in internal RAM** (`S9xLowRAM`): direct page and stack are the hottest SNES memory, so they don't go through PSRAM. `Memory.RAM[0..0x1FFF]` is only filled when a state is saved.
 - **Rendering on both cores** (CMake option `RENDER_ON_CORE1`, default ON): every batch of lines the PPU renderer draws is split; core 0 draws the upper part, core 1 the lower part at the same time (emulation is stopped meanwhile, so the result is identical to one core). Core 1 runs a second copy of the renderer (`snes9x/render_core1.c`) with its own render state. If core 1 is busy, core 0 draws the rest itself; the split adapts to the speed of both cores. The tile cache has separate slots per colour depth so both cores can fill it at once.
-- **Sub screen** (menu: Subscreen memory): by default the sub screen shares the frame buffer, and only batches of lines with colour math (the only ones that draw a sub screen) use the separate buffer in PSRAM. "shared" and "PSRAM" force one or the other.
+- **Sub screen** (menu: Options > Subscreen memory): by default the sub screen shares the frame buffer with the main screen. That is fast and fine for most games, but **some games show graphics glitches with colour math (transparency, fades, shadows) in this mode. If a game shows such glitches, switch "Subscreen memory" in the menu** to:
+  - "PSRAM for colour math": a separate sub screen buffer in PSRAM, used only for lines with colour math, or
+  - "PSRAM": always the separate buffer.
+
+  Both cost speed because of the PSRAM accesses, depending on the game a lot (Super Mario World intro: 50 fps shared, ~25 fps with "PSRAM for colour math").
 - Function placement in RAM follows the profiler output (see `tools/prof_report.py`).
 
 ## Crash reports

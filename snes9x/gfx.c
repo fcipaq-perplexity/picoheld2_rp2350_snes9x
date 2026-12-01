@@ -168,7 +168,7 @@ uint8_t* S9xFrameBuffer;
 uint8_t* S9xSubFrameBuffer;
 uint8_t* S9xZBufferMem;
 uint8_t* S9xSubZBufferMem;
-int S9xSubScreenMode = SUBSCREEN_COLOUR_MATH;
+int S9xSubScreenMode = SUBSCREEN_SHARED;
 #endif
 
 /* the separate sub screen buffer, set up like GFX.Screen (NULL if there is none) */
