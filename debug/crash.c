@@ -25,6 +25,7 @@ volatile crash_info_t crash_info;
 
 static crash_hooks_t hooks;
 static int hang_alarm = -1;
+static uint32_t last_remaining_ms = 0xffffffff;
 static volatile bool core1_parked;
 
 /* fresh stack for the report loop: the crashed context's stack may be broken */
@@ -108,11 +109,18 @@ void __not_in_flash_func(crash_hang_c)(uint32_t* frame, uint32_t exc_return)
         return;
     }
 
-    if ((watchdog_hw->ctrl & WATCHDOG_CTRL_ENABLE_BITS) &&
-        watchdog_get_time_remaining_ms() < HANG_MARGIN_MS) {
-        record(frame, exc_return, "hang (watchdog about to expire), pc = where core 0 is stuck");
-        redirect(frame);
-    }
+    if (watchdog_hw->ctrl & WATCHDOG_CTRL_ENABLE_BITS) {
+        uint32_t remaining = watchdog_get_time_remaining_ms();
+        /* only a watchdog that is really counting down (it can be left enabled but
+         * stopped, e.g. across a reboot) */
+        bool counting = remaining < last_remaining_ms;
+        last_remaining_ms = remaining;
+        if (counting && remaining < HANG_MARGIN_MS) {
+            record(frame, exc_return, "hang (watchdog about to expire), pc = where core 0 is stuck");
+            redirect(frame);
+        }
+    } else
+        last_remaining_ms = 0xffffffff;
 }
 
 void __attribute__((naked, section(".time_critical.crash_hang"))) crash_hang_isr(void)
@@ -229,6 +237,10 @@ void crash_init(const crash_hooks_t* h)
 {
     if (h)
         hooks = *h;
+
+    /* A watchdog left enabled from before the last reboot (e.g. the reboot after
+     * flashing) must not count as ours; the application enables its own later. */
+    hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
 
     hang_alarm = hardware_alarm_claim_unused(false);
     if (hang_alarm < 0) {
