@@ -234,6 +234,10 @@ void snd_enqueue_buffer_blocking(int16_t* snd_buffer, int len) {
 
 }
 
+bool snd_can_enqueue() {
+  return sem_available(&bufs_avail) > 0;
+}
+
 bool snd_init() {
   if (snd_init_complete)
     return SND_SUCCESS;

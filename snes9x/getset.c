@@ -1,5 +1,6 @@
 /* This file is part of Snes9x. See LICENSE file. */
 
+#include <pico.h>
 #include "ppu.h"
 #include "dsp1.h"
 #include "cpuexec.h"
@@ -7,7 +8,7 @@
 
 extern uint8_t OpenBus;
 
-uint8_t S9xGetByte(uint32_t Address)
+uint8_t __not_in_flash_func(S9xGetByte)(uint32_t Address)
 {
    int32_t block;
    uint8_t* GetAddress = Memory.Map [block = (Address >> MEMMAP_SHIFT) & MEMMAP_MASK];
@@ -53,7 +54,7 @@ uint8_t S9xGetByte(uint32_t Address)
    }
 }
 
-uint16_t S9xGetWord(uint32_t Address)
+uint16_t __not_in_flash_func(S9xGetWord)(uint32_t Address)
 {
    int32_t block;
    uint8_t* GetAddress;
@@ -114,7 +115,7 @@ uint16_t S9xGetWord(uint32_t Address)
    }
 }
 
-void S9xSetByte(uint8_t Byte, uint32_t Address)
+void __not_in_flash_func(S9xSetByte)(uint8_t Byte, uint32_t Address)
 {
    int32_t block;
    uint8_t* SetAddress = Memory.Map [block = ((Address >> MEMMAP_SHIFT) & MEMMAP_MASK)];
@@ -177,7 +178,7 @@ void S9xSetByte(uint8_t Byte, uint32_t Address)
    }
 }
 
-void S9xSetWord(uint16_t Word, uint32_t Address)
+void __not_in_flash_func(S9xSetWord)(uint16_t Word, uint32_t Address)
 {
    int32_t block;
    uint8_t* SetAddress;
@@ -325,7 +326,7 @@ uint8_t* S9xGetMemPointer(uint32_t Address)
    }
 }
 
-void S9xSetPCBase(uint32_t Address)
+void __not_in_flash_func(S9xSetPCBase)(uint32_t Address)
 {
    int32_t block;
    uint8_t* GetAddress = Memory.Map [block = (Address >> MEMMAP_SHIFT) & MEMMAP_MASK];

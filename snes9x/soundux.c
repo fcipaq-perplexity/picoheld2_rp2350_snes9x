@@ -7,6 +7,7 @@
 #include <errno.h>
 
 
+#include <pico.h>
 #include "snes9x.h"
 #include "soundux.h"
 #include "apu.h"
@@ -347,7 +348,7 @@ void S9xSetSoundType(int32_t channel, int32_t type_of_sound)
    SoundData.channels[channel].type = type_of_sound;
 }
 
-void DecodeBlock(Channel* ch)
+void __not_in_flash_func(DecodeBlock)(Channel* ch)
 {
    int32_t out;
    uint8_t filter;
@@ -450,7 +451,7 @@ void DecodeBlock(Channel* ch)
    ch->block_pointer += 9;
 }
 
-static INLINE void MixStereo(int32_t sample_count)
+static INLINE void __not_in_flash_func(MixStereo)(int32_t sample_count)
 {
    int32_t pitch_mod = SoundData.pitch_mod & ~APU.DSP[APU_NON];
 

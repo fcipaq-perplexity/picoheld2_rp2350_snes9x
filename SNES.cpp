@@ -55,13 +55,15 @@ extern "C" {
 #include "snes9x/srtc.h"
 #include "snes9x/save.h"
 #include "snes9x/gfx.h"
+#include "snes9x/apu_core1.h"
 }
 
 #define AUDIO_ENABLE
 
 // display
-uint8_t ZBuffer[SNES_WIDTH * SNES_HEIGHT_EXTENDED * 1];
-uint8_t SubZBuffer[SNES_WIDTH * SNES_HEIGHT_EXTENDED * 1];
+// 224 lines only: the 239 line mode is disabled in ppu.c, see there
+uint8_t ZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];
+uint8_t SubZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];
 
 LCD_DPI lcd = LCD_DPI();
 
@@ -183,6 +185,12 @@ void emu_panic(char* str)
 
 }
 
+#if APU_ON_CORE1 && !defined(AUDIO_ENABLE)
+#error "APU_ON_CORE1 needs AUDIO_ENABLE (core 1 is only started for audio)"
+#endif
+
+#define MIX_CHUNK 64  // stereo sample values mixed per step, so core 1 keeps running the SPC700 in between
+
 void core1task() {
   flash_safe_execute_core_init();
 
@@ -199,38 +207,67 @@ void core1task() {
 
   int buffer_length = AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / target_fps;  // add some margin to prevent crackling
 
+  // Core 1 never blocks: it runs the SPC700 (APU_ON_CORE1) and, interleaved with it,
+  // a small state machine that mixes one audio buffer per emulated frame.
+  enum { AUDIO_WAIT_FRAME, AUDIO_MIX, AUDIO_ENQUEUE } audio_state = AUDIO_WAIT_FRAME;
+  int mix_pos = 0;
+
   prof_start_this_core();
 
   while (1) {
-    prof_set_idle(true);
-    while (!mutex_try_enter(&audio_generate, NULL))
-      tight_loop_contents();
-    prof_set_idle(false);
+    bool busy = false;
 
-    if (emulator_state.volume) {
-      if (emulator_state.muted) {
-        emulator_state.muted = 0;
-        snd_unmute();
+#if APU_ON_CORE1
+    if (S9xAPUCore1PollPause())
+      continue;
+    busy = S9xAPUCore1Run() > 0;
+#endif
+
+    switch (audio_state) {
+      case AUDIO_WAIT_FRAME:
+        // core 0 releases the mutex once per emulated frame
+        if (mutex_try_enter(&audio_generate, NULL)) {
+          if (emulator_state.volume) {
+            if (emulator_state.muted) {
+              emulator_state.muted = 0;
+              snd_unmute();
+            }
+            mix_pos = 0;
+            audio_state = AUDIO_MIX;
+          } else if (!emulator_state.muted) {
+            emulator_state.muted = 1;
+            snd_mute();
+          }
+        }
+        break;
+
+      case AUDIO_MIX: {
+        int n = buffer_length * 2 - mix_pos;
+        if (n > MIX_CHUNK)
+          n = MIX_CHUNK;
+        S9xMixSamples(audio_buf_9x + mix_pos, n);
+        mix_pos += n;
+        busy = true;
+        if (mix_pos >= buffer_length * 2) {
+          for (int i = 0; i < buffer_length; i++)
+            audio_buf[cur_audio_buf][i] = audio_buf_9x[i * 2] / (6 - emulator_state.volume / 2);
+
+          cur_audio_buf++;
+          cur_audio_buf %= NUM_ADUDIO_BUF;
+          audio_state = AUDIO_ENQUEUE;
+        }
+        break;
       }
 
-      S9xMixSamples(audio_buf_9x, buffer_length * 2);
-
-      for (int i = 0; i < buffer_length; i++)
-        audio_buf[cur_audio_buf][i] = audio_buf_9x[i * 2] / (6 - emulator_state.volume / 2);
-
-      cur_audio_buf++;
-      cur_audio_buf %= NUM_ADUDIO_BUF;    
-
-      prof_set_idle(true);
-      snd_enqueue_buffer_blocking(audio_buf[cur_audio_buf], buffer_length);
-      prof_set_idle(false);
-    } else {
-      if (!emulator_state.muted) {
-        emulator_state.muted = 1;
-        snd_mute();
-      }
+      case AUDIO_ENQUEUE:
+        if (snd_can_enqueue()) {
+          snd_enqueue_buffer_blocking(audio_buf[cur_audio_buf], buffer_length);  // does not block here
+          audio_state = AUDIO_WAIT_FRAME;
+        }
+        break;
     }
 
+    prof_set_idle(!busy);
   }
 #endif
 }
@@ -356,6 +393,9 @@ int main(void)
   multicore_reset_core1();
   multicore_launch_core1(core1task);
 #endif
+#if APU_ON_CORE1
+  S9xAPUCore1Resume();
+#endif
 
     while (1) {
       ctrl_button_state_update();
@@ -369,7 +409,13 @@ int main(void)
 
       if (ctrl_is_pressed(BUTTON_SW)) {
         prof_pause();
+#if APU_ON_CORE1
+        S9xAPUCore1Pause();   // the menu loads/saves states and resets the emulator
+#endif
         emumgr_menu(fb_back);
+#if APU_ON_CORE1
+        S9xAPUCore1Resume();
+#endif
         prof_resume();
         IPPU.RenderThisFrame == false;
         framedrop_balance = 0;

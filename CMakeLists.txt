@@ -38,6 +38,12 @@ pico_sdk_init()
 # Add executable. Default name is the project name, version 0.1
 add_executable(SNES SNES.cpp )
 
+# Run the SPC700 (sound CPU) on core 1 in parallel with the 65816 on core 0
+option(APU_ON_CORE1 "Emulate the SPC700 on core 1" ON)
+if (APU_ON_CORE1)
+    target_compile_definitions(SNES PRIVATE APU_ON_CORE1=1)
+endif()
+
 # Statistical profiler: cmake -DSNES_PROFILE=ON ..  (see tools/prof_report.py)
 option(SNES_PROFILE "Build with the PC sampling profiler" OFF)
 if (SNES_PROFILE)

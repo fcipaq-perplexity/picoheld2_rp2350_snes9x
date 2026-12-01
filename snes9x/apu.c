@@ -2,6 +2,7 @@
 
 #ifndef USE_BLARGG_APU
 
+#include <pico.h>
 #include "snes9x.h"
 #include "spc700.h"
 #include "apu.h"
@@ -411,7 +412,7 @@ void S9xSetAPUControl(uint8_t byte)
    IAPU.RAM [0xf1] = byte;
 }
 
-uint8_t S9xGetAPUDSP()
+uint8_t __not_in_flash_func(S9xGetAPUDSP)()
 {
    uint8_t reg = IAPU.RAM [0xf2] & 0x7f;
    uint8_t byte = APU.DSP [reg];

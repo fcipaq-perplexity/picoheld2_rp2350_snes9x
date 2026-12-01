@@ -5,6 +5,7 @@
 /* This file contains all the opcodes                                        */
 /*****************************************************************************/
 
+#include <pico.h>
 #include "snes9x.h"
 #include "memmap.h"
 #include "apu.h"
@@ -37,7 +38,7 @@ static void Op65M1(void)
    ADC8();
 }
 
-static void Op65M0(void)
+static void NOT_IN_FLASH_FUNC(Op65M0)(void)
 {
    Direct(true);
    ADC16();
@@ -552,7 +553,7 @@ static void OpC5M1(void)
    CMP8();
 }
 
-static void OpC5M0(void)
+static void NOT_IN_FLASH_FUNC(OpC5M0)(void)
 {
    Direct(true);
    CMP16();
@@ -1251,7 +1252,7 @@ static void OpBDM1(void)
    LDA8();
 }
 
-static void OpBDM0(void)
+static void NOT_IN_FLASH_FUNC(OpBDM0)(void)
 {
    AbsoluteIndexedX(true);
    LDA16();
@@ -2376,7 +2377,7 @@ static void Op0CM0(void)
 #endif
 
 #ifndef SA1_OPCODES
-static INLINE void CPUShutdown(void)
+static INLINE void NOT_IN_FLASH_FUNC(CPUShutdown)(void)
 {
    if (Settings.Shutdown && CPU.PC == CPU.WaitAddress)
    {
@@ -2389,6 +2390,7 @@ static INLINE void CPUShutdown(void)
          CPU.WaitAddress = NULL;
 #ifndef USE_BLARGG_APU
          CPU.Cycles = CPU.NextEvent;
+#if !APU_ON_CORE1
          if (IAPU.APUExecuting)
          {
             ICPU.CPUExecuting = false;
@@ -2398,6 +2400,7 @@ static INLINE void CPUShutdown(void)
             } while (APU.Cycles < CPU.NextEvent);
             ICPU.CPUExecuting = true;
          }
+#endif
 #endif
       }
       else if (CPU.WaitCounter >= 2)
@@ -2429,6 +2432,7 @@ static INLINE void ForceShutdown(void)
    CPU.WaitAddress = NULL;
 #ifndef USE_BLARGG_APU
    CPU.Cycles = CPU.NextEvent;
+#if !APU_ON_CORE1
    if (IAPU.APUExecuting)
    {
       ICPU.CPUExecuting = false;
@@ -2438,6 +2442,7 @@ static INLINE void ForceShutdown(void)
       } while (APU.Cycles < CPU.NextEvent);
       ICPU.CPUExecuting = true;
    }
+#endif
 #endif
 #else
    SA1.Executing = false;
@@ -2491,7 +2496,7 @@ static void NOT_IN_FLASH_FUNC(OpF0)(void)
 }
 
 /* BMI */
-static void Op30(void)
+static void NOT_IN_FLASH_FUNC(Op30)(void)
 {
    Relative();
    BranchCheck();
@@ -2578,7 +2583,7 @@ static void Op70(void)
 
 /* ClearFlag Instructions */
 /* CLC */
-static void Op18(void)
+static void NOT_IN_FLASH_FUNC(Op18)(void)
 {
    ClearCarry();
 #ifndef SA1_OPCODES
@@ -2753,7 +2758,7 @@ static void Op62E1(void)
    PushWE((uint16_t)OpAddress);
 }
 
-static void Op62(void)
+static void NOT_IN_FLASH_FUNC(Op62)(void)
 {
    RelativeLong();
    PushW((uint16_t)OpAddress);
@@ -2845,7 +2850,7 @@ static void Op08E1(void)
 #endif
 }
 
-static void Op08(void)
+static void NOT_IN_FLASH_FUNC(Op08)(void)
 {
    S9xPackStatus();
    PushB(ICPU.Registers.PL);
@@ -2939,7 +2944,7 @@ static void Op68M1(void)
    SetZN8(ICPU.Registers.AL);
 }
 
-static void Op68M0(void)
+static void NOT_IN_FLASH_FUNC(Op68M0)(void)
 {
 #ifndef SA1_OPCODES
    CPU.Cycles += TWO_CYCLES;
@@ -3005,7 +3010,7 @@ static void Op28E1(void)
    S9xFixCycles();
 }
 
-static void Op28(void)
+static void NOT_IN_FLASH_FUNC(Op28)(void)
 {
 #ifndef SA1_OPCODES
    CPU.Cycles += TWO_CYCLES;
@@ -3307,7 +3312,7 @@ static void NOT_IN_FLASH_FUNC(OpFB)(void)
 }
 
 /* BRK */
-static void NOT_IN_FLASH_FUNC(Op00)(void)
+static void Op00(void)
 {
    if (!CheckEmulation())
    {
@@ -3345,14 +3350,14 @@ static void NOT_IN_FLASH_FUNC(Op00)(void)
 }
 
 /* BRL */
-static void Op82(void)
+static void NOT_IN_FLASH_FUNC(Op82)(void)
 {
    RelativeLong();
    S9xSetPCBase(ICPU.ShiftedPB + OpAddress);
 }
 
 /* IRQ */
-void NOT_IN_FLASH_FUNC(S9xOpcode_IRQ)(void)
+void S9xOpcode_IRQ(void)
 {
    if (!CheckEmulation())
    {
@@ -3400,7 +3405,7 @@ void NOT_IN_FLASH_FUNC(S9xOpcode_IRQ)(void)
 }
 
 /* NMI */
-void NOT_IN_FLASH_FUNC(S9xOpcode_NMI)(void)
+void S9xOpcode_NMI(void)
 {
    if (!CheckEmulation())
    {
@@ -3448,7 +3453,7 @@ void NOT_IN_FLASH_FUNC(S9xOpcode_NMI)(void)
 }
 
 /* COP */
-static void NOT_IN_FLASH_FUNC(Op02)(void)
+static void Op02(void)
 {
    if (!CheckEmulation())
    {
@@ -3541,7 +3546,7 @@ static void Op22E1(void)
    S9xSetPCBase(OpAddress);
 }
 
-static void Op22(void)
+static void NOT_IN_FLASH_FUNC(Op22)(void)
 {
    AbsoluteLong(false);
    PushB(ICPU.Registers.PB);
@@ -3562,7 +3567,7 @@ static void Op6BE1(void)
 #endif
 }
 
-static void Op6B(void)
+static void NOT_IN_FLASH_FUNC(Op6B)(void)
 {
    PullW(ICPU.Registers.PC);
    PullB(ICPU.Registers.PB);
@@ -3574,7 +3579,7 @@ static void Op6B(void)
 }
 
 /* JSR/RTS */
-static void Op20(void)
+static void NOT_IN_FLASH_FUNC(Op20)(void)
 {
    Absolute(false);
    PushW(CPU.PC - CPU.PCBase - 1);
@@ -3605,7 +3610,7 @@ static void OpFC(void)
 #endif
 }
 
-static void Op60(void)
+static void NOT_IN_FLASH_FUNC(Op60)(void)
 {
    PullW(ICPU.Registers.PC);
    S9xSetPCBase(ICPU.ShiftedPB + ((ICPU.Registers.PC + 1) & 0xffff));
@@ -3688,7 +3693,7 @@ static void Op44X0(void)
 }
 
 /* REP/SEP */
-static void OpC2(void)
+static void NOT_IN_FLASH_FUNC(OpC2)(void)
 {
    uint8_t Work8 = ~*CPU.PC++;
    ICPU.Registers.PL &= Work8;
@@ -3710,7 +3715,7 @@ static void OpC2(void)
    S9xFixCycles();
 }
 
-static void OpE2(void)
+static void NOT_IN_FLASH_FUNC(OpE2)(void)
 {
    uint8_t Work8 = *CPU.PC++;
    ICPU.Registers.PL |= Work8;
@@ -3733,7 +3738,7 @@ static void OpE2(void)
 }
 
 /* XBA */
-static void OpEB(void)
+static void NOT_IN_FLASH_FUNC(OpEB)(void)
 {
    uint8_t Work8 = ICPU.Registers.AL;
    ICPU.Registers.AL = ICPU.Registers.AH;
@@ -3745,7 +3750,7 @@ static void OpEB(void)
 }
 
 /* RTI */
-static void Op40(void)
+static void NOT_IN_FLASH_FUNC(Op40)(void)
 {
    PullB(ICPU.Registers.PL);
    S9xUnpackStatus();
@@ -3782,6 +3787,7 @@ static void OpCB(void)
    {
       CPU.Cycles = CPU.NextEvent;
 #ifndef USE_BLARGG_APU
+#if !APU_ON_CORE1
       if (IAPU.APUExecuting)
       {
          ICPU.CPUExecuting = false;
@@ -3792,6 +3798,7 @@ static void OpCB(void)
          while (APU.Cycles < CPU.NextEvent);
          ICPU.CPUExecuting = true;
       }
+#endif
 #endif
    }
 #endif

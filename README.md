@@ -36,6 +36,12 @@ python3 tools/prof_report.py --log serial_capture.txt build-prof/SNES.elf
 
 The report shows busy/idle time per core (core 0 = emulation, core 1 = audio), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
 
+## Performance notes
+
+- **SPC700 on core 1** (CMake option `APU_ON_CORE1`, default ON): the sound CPU runs in parallel with the 65816. Core 0 publishes its cycle count after every instruction and core 1 runs the SPC700 up to that point, so the APU never runs ahead of the CPU. When the 65816 accesses the APU ports ($2140-$217F) it first waits until the APU has caught up, so port communication behaves as in the original lockstep code. The SPC700 timers and the audio mixing (in small chunks) also run on core 1. Build with `-DAPU_ON_CORE1=OFF` to get the old lockstep behaviour back for comparison.
+- **First 8 kB of WRAM in internal RAM** (`S9xLowRAM`): direct page and stack are the hottest SNES memory, so they don't go through PSRAM. `Memory.RAM[0..0x1FFF]` is only filled when a state is saved.
+- Function placement in RAM follows the profiler output (see `tools/prof_report.py`).
+
 ## Directory structure
 
 The subdirectories are as follows:

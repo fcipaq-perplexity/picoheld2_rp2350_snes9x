@@ -460,7 +460,8 @@ static INLINE void REGISTER_2122(uint8_t Byte)
 
 static INLINE void REGISTER_2180(uint8_t Byte)
 {
-   Memory.RAM[PPU.WRAM++] = Byte;
+   *WRAM_PTR(PPU.WRAM) = Byte;
+   PPU.WRAM++;
    PPU.WRAM &= 0x1FFFF;
    Memory.FillRAM [0x2180] = Byte;
 }

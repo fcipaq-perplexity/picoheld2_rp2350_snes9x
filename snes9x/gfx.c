@@ -231,7 +231,7 @@ void S9xDeinitGFX(void)
    }
 }
 
-void __not_in_flash_func(S9xBuildDirectColourMaps)(void)
+void S9xBuildDirectColourMaps(void)
 {
    uint32_t p, c;
    for (p = 0; p < 8; p++)
@@ -240,7 +240,7 @@ void __not_in_flash_func(S9xBuildDirectColourMaps)(void)
    IPPU.DirectColourMapsNeedRebuild = false;
 }
 
-void __not_in_flash_func(S9xStartScreenRefresh)(void)
+void S9xStartScreenRefresh(void)
 {
    if (IPPU.RenderThisFrame)
    {
@@ -2463,7 +2463,7 @@ static void __not_in_flash_func(DrawBGMode7Background16Sub1_2_i)(uint8_t* Screen
    RENDER_BACKGROUND_MODE7_i(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB1_2(theColor, p[GFX.Delta]) : COLOR_SUB(theColor, GFX.FixedColour)) : theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 
-static void __not_in_flash_func(RenderScreen)(uint8_t* Screen, bool sub, bool force_no_add, uint8_t D)
+static void RenderScreen(uint8_t* Screen, bool sub, bool force_no_add, uint8_t D)
 {
    bool BG0;
    bool BG1;

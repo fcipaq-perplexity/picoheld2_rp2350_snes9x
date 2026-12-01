@@ -81,7 +81,7 @@ void S9xUpdateHTimer()
    }
 }
 
-void __not_in_flash_func(S9xFixColourBrightness)()
+void S9xFixColourBrightness()
 {
    int32_t i;
 
@@ -488,7 +488,9 @@ void __not_in_flash_func(S9xSetPPU)(uint8_t Byte, uint16_t Address)
          {
             if (Byte & 0x04)
             {
-               PPU.ScreenHeight = SNES_HEIGHT_EXTENDED;
+               /* 239 line mode stays disabled: the LCD driver's framebuffers (lcd_dpi.h, m_fb) and its
+                * scanout table only hold 224 lines (+1 black line), and the Z buffers are sized for 224 too */
+               //PPU.ScreenHeight = SNES_HEIGHT_EXTENDED;
                if (IPPU.DoubleHeightPixels)
                   IPPU.RenderedScreenHeight = PPU.ScreenHeight << 1;
                else
@@ -585,10 +587,16 @@ void __not_in_flash_func(S9xSetPPU)(uint8_t Byte, uint16_t Address)
       case 0x217e:
       case 0x217f:
 #ifndef USE_BLARGG_APU
+#if APU_ON_CORE1
+         S9xAPUSync();
+#endif
          Memory.FillRAM [Address] = Byte;
          IAPU.RAM [(Address & 3) + 0xf4] = Byte;
          IAPU.APUExecuting = Settings.APUEnabled;
          IAPU.WaitCounter++;
+#if APU_ON_CORE1
+         S9xAPUPortWriteDone();
+#endif
 #else
          S9xAPUWritePort(Address & 3, Byte);
 #endif /* #ifndef USE_BLARGG_APU */
@@ -625,7 +633,7 @@ void __not_in_flash_func(S9xSetPPU)(uint8_t Byte, uint16_t Address)
 /* S9xGetPPU()                                                                */
 /* This function retrieves a PPU Register                                     */
 /******************************************************************************/
-uint8_t __not_in_flash_func(S9xGetPPU)(uint16_t Address)
+uint8_t S9xGetPPU(uint16_t Address)
 {
    uint8_t byte;
    if (Address < 0x2100) /* not a real PPU reg */
@@ -834,6 +842,9 @@ uint8_t __not_in_flash_func(S9xGetPPU)(uint16_t Address)
       case 0x217e:
       case 0x217f:
 #ifndef USE_BLARGG_APU
+#if APU_ON_CORE1
+         S9xAPUSync();
+#endif
          IAPU.APUExecuting = Settings.APUEnabled;
          IAPU.WaitCounter++;
 
@@ -864,7 +875,8 @@ uint8_t __not_in_flash_func(S9xGetPPU)(uint16_t Address)
          return S9xAPUReadPort(Address & 3);
 #endif /* #ifndef USE_BLARGG_APU */
       case 0x2180: /* Read WRAM */
-         byte = Memory.RAM [PPU.WRAM++];
+         byte = *WRAM_PTR(PPU.WRAM);
+         PPU.WRAM++;
          PPU.WRAM &= 0x1FFFF;
          return byte;
       default:
@@ -914,7 +926,7 @@ uint8_t __not_in_flash_func(S9xGetPPU)(uint16_t Address)
 /* S9xSetCPU()                                                                */
 /* This function sets a CPU/DMA Register to a specific byte                   */
 /******************************************************************************/
-void __not_in_flash_func(S9xSetCPU)(uint8_t byte, uint16_t Address)
+void S9xSetCPU(uint8_t byte, uint16_t Address)
 {
    int32_t d;
 
@@ -1344,7 +1356,7 @@ void __not_in_flash_func(S9xSetCPU)(uint8_t byte, uint16_t Address)
 /* S9xGetCPU()                                                                */
 /* This function retrieves a CPU/DMA Register                                 */
 /******************************************************************************/
-uint8_t __not_in_flash_func(S9xGetCPU)(uint16_t Address)
+uint8_t S9xGetCPU(uint16_t Address)
 {
    int32_t d;
    uint8_t byte;

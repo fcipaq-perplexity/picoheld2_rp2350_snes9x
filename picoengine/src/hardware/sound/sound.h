@@ -40,6 +40,8 @@ bool snd_init();
 
 // channel control
 void snd_enqueue_buffer_blocking(int16_t* snd_buffer, int len);
+// true if snd_enqueue_buffer_blocking() would not block
+bool snd_can_enqueue();
 
 // output control
 int  snd_set_freq(uint32_t freq);

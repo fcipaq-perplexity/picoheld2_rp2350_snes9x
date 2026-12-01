@@ -446,6 +446,7 @@ int save_state_handler(char *filename)
     ret = ERR_SD_WRITING;
     goto bailout;
   }
+  S9xLowRAMSyncToRAM();  // the first 8 kB of WRAM live in internal RAM
   fr = em_f_write((uint8_t*) Memory.RAM, RAM_SIZE, &bw);
   if (!fr || (bw != RAM_SIZE)) {
     ret = ERR_SD_WRITING;
@@ -628,6 +629,7 @@ int load_state_handler(char *filename)
     ret = ERR_SD_READING;
     goto bailout;
   }
+  S9xLowRAMSyncFromRAM();  // the first 8 kB of WRAM live in internal RAM
   fr = em_f_read((uint8_t*) Memory.SRAM, SRAM_SIZE, &br);
   if (!fr || (br != SRAM_SIZE)) {
     ret = ERR_SD_READING;
