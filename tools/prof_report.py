@@ -55,8 +55,12 @@ def read_dump_from_file(path, which):
                 if line.startswith("#PROF END"):
                     dumps.append(cur)
                     cur = None
+    if not dumps and cur:
+        print("WARNING: dump is truncated (no '#PROF END'), the report covers only the lines received",
+              file=sys.stderr)
+        dumps.append(cur)
     if not dumps:
-        sys.exit("no complete '#PROF BEGIN ... #PROF END' block found in " + path)
+        sys.exit("no '#PROF BEGIN' block found in " + path)
     print(f"{len(dumps)} dump(s) in log, using #{which % len(dumps)}", file=sys.stderr)
     return dumps[which]
 
@@ -67,7 +71,7 @@ def parse_dump(lines):
         p = line.split()
         if not p:
             continue
-        if p[0] == "P":
+        if p[0] == "P" and len(p) == 4:
             d["hits"][int(p[1])][int(p[2], 16)] += int(p[3])
         elif p[0] == "#PROF" and len(p) > 1:
             if p[1] == "sample_hz":

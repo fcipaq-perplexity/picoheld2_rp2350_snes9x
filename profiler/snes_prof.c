@@ -15,6 +15,7 @@
 #include "hardware/structs/systick.h"
 #include "hardware/structs/xip.h"
 #include "hardware/structs/sio.h"
+#include "hardware/watchdog.h"
 
 #include "sparkfun_pico/sfe_pico.h"
 
@@ -194,6 +195,7 @@ void prof_dump(void)
     bool was_enabled = enabled;
     prof_pause();
 
+    watchdog_update();
     printf("\n#PROF BEGIN\n");
     printf("#PROF sample_hz %d bucket_shift %d sys_hz %lu elapsed_us %llu\n",
            PROF_SAMPLE_HZ, PROF_BUCKET_SHIFT, (unsigned long) clock_get_hz(clk_sys),
@@ -213,6 +215,10 @@ void prof_dump(void)
             uint32_t n = (regions[r].size + (1u << PROF_BUCKET_SHIFT) - 1) >> PROF_BUCKET_SHIFT;
             uint32_t* h = hist[c] + regions[r].first_bucket;
             for (uint32_t i = 0; i < n; i++) {
+                /* the emulator runs a 2 s watchdog that is normally fed on every page flip;
+                 * a dump takes longer than that over USB */
+                if ((i & 255) == 0)
+                    watchdog_update();
                 if (h[i])
                     printf("P %d %08lx %lu\n", c,
                            (unsigned long) (regions[r].base + (i << PROF_BUCKET_SHIFT)),
