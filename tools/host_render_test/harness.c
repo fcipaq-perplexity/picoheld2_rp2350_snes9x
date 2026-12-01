@@ -126,7 +126,13 @@ int main(int argc, char** argv)
       IPPU.RenderThisFrame = true;
       memset(fb, 0x55, fbsz);  /* catch pixels that are never written */
 #ifdef NEW
-      S9xSetFrameBuffers(fb, NULL);
+      {
+         static uint8_t* subbuf = NULL;   /* SUBBUF=1: separate sub screen buffer (the PSRAM option) */
+         if (getenv("SUBBUF") && !subbuf)
+            subbuf = guarded(fbsz);
+         S9xSetFrameBuffers(fb, subbuf);
+         if (subbuf) violations += check_guard(subbuf, fbsz, "subscreen");
+      }
 #endif
       S9xMainLoop();
       S9xMixSamples(snd, 640);
