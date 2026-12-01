@@ -168,7 +168,11 @@ uint8_t* S9xFrameBuffer;
 uint8_t* S9xSubFrameBuffer;
 uint8_t* S9xZBufferMem;
 uint8_t* S9xSubZBufferMem;
+int S9xSubScreenMode = SUBSCREEN_COLOUR_MATH;
 #endif
+
+/* the separate sub screen buffer, set up like GFX.Screen (NULL if there is none) */
+static uint8_t* SubScreenSeparate;
 
 /* Point GFX.Screen etc. into the 240 x 240 frame buffer for the coming frame:
  * 8 pixels left of each row (so SNES x can be used directly) and, for 224 line
@@ -189,7 +193,9 @@ static void S9xSetupScreenPointers(void)
    sub = S9xSubFrameBuffer ? S9xSubFrameBuffer : S9xFrameBuffer;
 
    GFX.Screen = S9xFrameBuffer + shift;
-   GFX.SubScreen = sub + shift;
+   SubScreenSeparate = S9xSubFrameBuffer ? S9xSubFrameBuffer + shift : NULL;
+   /* decided per batch in S9xUpdateScreen; this is the default between batches */
+   GFX.SubScreen = (S9xSubScreenMode == SUBSCREEN_SEPARATE) ? sub + shift : GFX.Screen;
    GFX.ZBuffer = S9xZBufferMem - SNES_VIS_LEFT;
    GFX.SubZBuffer = S9xSubZBufferMem - SNES_VIS_LEFT;
 
@@ -586,8 +592,13 @@ void __not_in_flash_func(S9xSetupOBJ)(void)
       // uint8_t OBJOnLine[SNES_HEIGHT_EXTENDED][128];
 
       // We can't afford 30K on the stack. But maybe we have a better buffer to abuse?
-      /* (+ SNES_VIS_LEFT: GFX.SubScreen points 8 pixels before the frame buffer row) */
-      uint8_t (*OBJOnLine)[128] = (void *)(GFX.SubScreen + SNES_VIS_LEFT * 2);
+      /* Scratch memory: the separate sub screen buffer if there is one - it holds
+       * nothing that is needed between batches. Not the frame buffer: when the
+       * sprites change in the middle of a frame, that would overwrite lines that
+       * are already drawn (an artefact of the shared sub screen).
+       * (+ SNES_VIS_LEFT: GFX.SubScreen points 8 pixels before the frame buffer row) */
+      uint8_t (*OBJOnLine)[128] = S9xSubFrameBuffer ? (void *) S9xSubFrameBuffer
+                                                     : (void *)(GFX.SubScreen + SNES_VIS_LEFT * 2);
 
       /* We only initialise this per line, as needed. [Neb]
        * Bonus: We can quickly avoid looping if a line has no OBJs. */
@@ -2681,6 +2692,17 @@ void __not_in_flash_func(S9xUpdateScreen)(void)
       GFX.r212c &= (Memory.FillRAM [0x212d] | 0xf0);
       GFX.r212d |= (Memory.FillRAM [0x212c] & 0x0f);
       GFX.r2130 |= 2;
+   }
+
+   /* Sub screen buffer for this batch: the sub screen is only drawn when colour math
+    * is used (the same condition as in S9xRenderLines) */
+   {
+      bool colour_math = !PPU.ForcedBlanking && ADD_OR_SUB_ON_ANYTHING && (GFX.r2130 & 0x30) != 0x30 &&
+                         !((GFX.r2130 & 0x30) == 0x10 && IPPU.Clip[1].Count[5] == 0);
+      bool separate = SubScreenSeparate && (S9xSubScreenMode == SUBSCREEN_SEPARATE ||
+                                            (S9xSubScreenMode == SUBSCREEN_COLOUR_MATH && colour_math));
+      GFX.SubScreen = separate ? SubScreenSeparate : GFX.Screen;
+      GFX.Delta = (GFX.SubScreen - GFX.Screen) >> 1;
    }
 
    /* shared tables the renderer could otherwise (re)build in the middle of drawing */

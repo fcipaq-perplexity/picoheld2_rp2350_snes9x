@@ -27,7 +27,7 @@ EXTRA_FILES="render_core1.c render_split.c" ./build.sh $PWD/../../snes9x h_split
 SHARE=128 ./h_split game.sfc 900 b.bin; cmp a.bin b.bin                          # fixed split, serial
 ```
 
-`SUBBUF=1` renders the sub screen into a separate buffer (the "subscreen in PSRAM" menu option) instead of sharing the frame buffer.
+`SUBBUF=1` provides a separate sub screen buffer (PSRAM on the device); `SUBMODE=0/1/2` selects how it is used (`SUBSCREEN_*` in `snes9x/gfx.h`: only for batches with colour math (default) / never (shared) / always).
 
 Adding `-fsanitize=thread` (to the compile and link lines of build.sh) checks for data races;
 the only expected report is two threads converting the same tile into the tile cache at the

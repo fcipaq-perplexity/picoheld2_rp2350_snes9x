@@ -130,6 +130,8 @@ int main(int argc, char** argv)
          static uint8_t* subbuf = NULL;   /* SUBBUF=1: separate sub screen buffer (the PSRAM option) */
          if (getenv("SUBBUF") && !subbuf)
             subbuf = guarded(fbsz);
+         if (getenv("SUBMODE"))   /* SUBSCREEN_* in gfx.h */
+            S9xSubScreenMode = atoi(getenv("SUBMODE"));
          S9xSetFrameBuffers(fb, subbuf);
          if (subbuf) violations += check_guard(subbuf, fbsz, "subscreen");
       }

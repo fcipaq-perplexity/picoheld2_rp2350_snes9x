@@ -235,6 +235,7 @@ const char* str_subscreen_mem =  STR_SUBSCREEN_MEM;
 const char* str_subscreen_psram =  STR_SUBSCREEN_PSRAM;
 
 const char* str_subscreen_shared =  STR_SUBSCREEN_SHARED;
+const char* str_subscreen_auto =  STR_SUBSCREEN_AUTO;
 
 const char* str_vsync = STR_VSYNC;
 
@@ -2024,14 +2025,17 @@ void emumgr_menu(gbuffer_t fb) {
 
             break;
           case 3:
-            emulator_state.psram_subscreen = !emulator_state.psram_subscreen;
+            // colour math only (default) -> shared -> PSRAM -> ...
+            emulator_state.subscreen_mode = (emulator_state.subscreen_mode + 1) % 3;
 
             strcpy(char_tmp, str_subscreen_mem);
             strcat(char_tmp, ": ");
-            if (emulator_state.psram_subscreen)
+            if (emulator_state.subscreen_mode == 2)
               strcat(char_tmp, str_subscreen_psram);
-            else
+            else if (emulator_state.subscreen_mode == 1)
               strcat(char_tmp, str_subscreen_shared);
+            else
+              strcat(char_tmp, str_subscreen_auto);
             char_tmp[strlen(char_tmp) + 1] = terminatorstring;
             message(char_tmp, true, MESSAGE_DELAY_SHORT, fb_saved);
 

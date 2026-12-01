@@ -500,7 +500,8 @@ int main(void)
 
       if (IPPU.RenderThisFrame) {
         em_get_backbuffer(&fb_back);
-        S9xSetFrameBuffers((uint8_t*) fb_back.data, emulator_state.psram_subscreen ? subscreen : NULL);
+        S9xSubScreenMode = emulator_state.subscreen_mode;  // see SUBSCREEN_* in snes9x/gfx.h
+        S9xSetFrameBuffers((uint8_t*) fb_back.data, (uint8_t*) subscreen);
       }
 
       prof_frame(IPPU.RenderThisFrame);
