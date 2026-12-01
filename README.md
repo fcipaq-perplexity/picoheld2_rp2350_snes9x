@@ -13,10 +13,28 @@ The target framerate is locked at 50 Hz. However, only a few games can consisten
 
 ## Building and flashing
 
-Build with Pico SDK (I used version 2.1.1).
+Build with Pico SDK 2.2.0 (2.1.1 works as well).
 You can find a prebuilt version in the artifacts directory.
 
 Turn off the Pico Held 2, then hold SELECT while pressing POWER (i.e. START) to enter bootloader mode.
+
+## Profiling
+
+There is a built-in statistical profiler (PC sampling via each core's SysTick at ~10 kHz, histogram kept in PSRAM, so it costs no internal RAM and ~0.1% CPU). It is off by default:
+
+```
+mkdir build-prof && cd build-prof
+cmake .. -DSNES_PROFILE=ON && make -j
+```
+
+Flash `build-prof/SNES.uf2`, load a game and play for a while (time in the menu is not counted). Press **SELECT + L + R** to print the profile over USB serial; the profile is then reset, so each dump covers the time since the previous one. Turn the dump into a per-function report with the matching ELF:
+
+```
+python3 tools/prof_report.py --port /dev/ttyACM0 build-prof/SNES.elf    # needs pyserial
+python3 tools/prof_report.py --log serial_capture.txt build-prof/SNES.elf
+```
+
+The report shows busy/idle time per core (core 0 = emulation, core 1 = audio), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
 
 ## Directory structure
 

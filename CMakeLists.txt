@@ -38,6 +38,13 @@ pico_sdk_init()
 # Add executable. Default name is the project name, version 0.1
 add_executable(SNES SNES.cpp )
 
+# Statistical profiler: cmake -DSNES_PROFILE=ON ..  (see tools/prof_report.py)
+option(SNES_PROFILE "Build with the PC sampling profiler" OFF)
+if (SNES_PROFILE)
+    target_sources(SNES PRIVATE ${CMAKE_CURRENT_LIST_DIR}/profiler/snes_prof.c)
+    target_compile_definitions(SNES PRIVATE SNES_PROFILE=1)
+endif()
+
 pico_set_program_name(SNES "SNES")
 pico_set_program_version(SNES "0.1")
 

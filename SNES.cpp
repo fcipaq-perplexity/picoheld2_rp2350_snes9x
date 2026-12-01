@@ -43,6 +43,7 @@ extern "C" {
 
 #include "emumgr.h"
 #include "emumgr_hal.h"
+#include "profiler/snes_prof.h"
 
 extern "C" {
 #include "snes9x/snes9x.h"
@@ -59,8 +60,8 @@ extern "C" {
 #define AUDIO_ENABLE
 
 // display
-uint8_t ZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];  // EXTENDED HEIGHT disabled in PPU.c for memory constraints !!!
-uint8_t SubZBuffer[SNES_WIDTH * SNES_HEIGHT * 1];
+uint8_t ZBuffer[SNES_WIDTH * SNES_HEIGHT_EXTENDED * 1];
+uint8_t SubZBuffer[SNES_WIDTH * SNES_HEIGHT_EXTENDED * 1];
 
 LCD_DPI lcd = LCD_DPI();
 
@@ -83,7 +84,9 @@ mutex_t audio_generate;
 #define AUDIO_SAMPLE_RATE (16000)  // 32000 is (of course) slower and needs more RAM
 #define AUDIO_LOW_PASS_RANGE ((60 * 65536) / 100)
 #ifdef AUDIO_ENABLE
-int16_t audio_buf[NUM_ADUDIO_BUF][AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / TARGET_FPS]  __attribute__((aligned(4), section(".scratch_y.parity"))); // 1.9 kb
+// Not in SCRATCH_Y any more: 2070 bytes + the 2 kB main stack do not fit into the 4 kB bank
+// (SDK 2.1.1 silently let the stack overlap the buffer, SDK 2.2.0 refuses to link).
+int16_t audio_buf[NUM_ADUDIO_BUF][AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / TARGET_FPS]  __attribute__((aligned(4))); // 2 kb
 #endif
 
 // misc
@@ -196,9 +199,13 @@ void core1task() {
 
   int buffer_length = AUDIO_SAMPLE_RATE * AUDIO_BUF_MARGIN / target_fps;  // add some margin to prevent crackling
 
+  prof_start_this_core();
+
   while (1) {
+    prof_set_idle(true);
     while (!mutex_try_enter(&audio_generate, NULL))
       tight_loop_contents();
+    prof_set_idle(false);
 
     if (emulator_state.volume) {
       if (emulator_state.muted) {
@@ -214,7 +221,9 @@ void core1task() {
       cur_audio_buf++;
       cur_audio_buf %= NUM_ADUDIO_BUF;    
 
+      prof_set_idle(true);
       snd_enqueue_buffer_blocking(audio_buf[cur_audio_buf], buffer_length);
+      prof_set_idle(false);
     } else {
       if (!emulator_state.muted) {
         emulator_state.muted = 1;
@@ -335,6 +344,12 @@ int main(void)
   uint32_t bat_volt = 0;
   uint32_t bat_volt_cnt = 0;
 
+  // profiler (only active when built with -DSNES_PROFILE=ON)
+  // SELECT + L + R dumps the profile over USB serial and starts a new one
+  bool prof_combo_held = false;
+  if (!prof_init())
+    printf("profiler init failed\n");
+
 #ifdef AUDIO_ENABLE
   mutex_init(&audio_generate);
   mutex_try_enter(&audio_generate, NULL);
@@ -345,8 +360,17 @@ int main(void)
     while (1) {
       ctrl_button_state_update();
 
+#if SNES_PROFILE
+      bool prof_combo = ctrl_is_pressed(BUTTON_SEL) && ctrl_is_pressed(BUTTON_L) && ctrl_is_pressed(BUTTON_R);
+      if (prof_combo && !prof_combo_held)
+        prof_dump();
+      prof_combo_held = prof_combo;
+#endif
+
       if (ctrl_is_pressed(BUTTON_SW)) {
+        prof_pause();
         emumgr_menu(fb_back);
+        prof_resume();
         IPPU.RenderThisFrame == false;
         framedrop_balance = 0;
         fps_timer = millis();
@@ -373,6 +397,7 @@ int main(void)
         GFX.SubScreen = emulator_state.psram_subscreen ? subscreen : GFX.Screen;
       }
 
+      prof_frame(IPPU.RenderThisFrame);
       S9xMainLoop();
 
 #ifdef AUDIO_ENABLE
@@ -423,8 +448,10 @@ int main(void)
     // Are we too fast?
     if (framedrop_balance < (-frame_time / 2)) {   // Allow some jitter
       int32_t fpsLimiter = micros();
+      prof_set_idle(true);
       while (micros() - fpsLimiter < (-framedrop_balance))
         tight_loop_contents();
+      prof_set_idle(false);
       framedrop_balance = 0;
     }
 

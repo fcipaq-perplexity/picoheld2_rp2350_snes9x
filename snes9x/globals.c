@@ -16,7 +16,8 @@ SCPUState CPU;
 #ifndef USE_BLARGG_APU
 SAPU APU;
 SIAPU IAPU;
-SSoundData SoundData;
+/* Placed in the 4 kB SCRATCH_Y bank (shared with core 0's 2 kB stack) to free main RAM */
+SSoundData SoundData __attribute__((section(".scratch_y.SoundData")));
 #endif
 
 SSettings Settings;
@@ -32,7 +33,8 @@ CMemory Memory;
 uint8_t OpenBus = 0;
 
 SPPU PPU;
-InternalPPU IPPU;
+/* Placed in the 4 kB SCRATCH_X bank (shared with core 1's 2 kB stack) to free main RAM */
+InternalPPU IPPU __attribute__((section(".scratch_x.IPPU")));
 
 SDMA DMA[8];
 
