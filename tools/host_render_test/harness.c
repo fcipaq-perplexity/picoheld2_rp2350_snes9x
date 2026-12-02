@@ -62,6 +62,64 @@ static int check_guard(uint8_t* p, size_t n, const char* name)
    return bad;
 }
 
+/* SAVESTATE_AT=n: after frame n, save the state to memory exactly like emumgr's
+ * save_state_handler, reset, and load it again like load_state_handler. With
+ * FOREIGN=1 the pointers in the saved state are moved by a fake offset first, as if
+ * the state came from another platform (save states store raw addresses). */
+#include "save.h"
+static uint8_t* ss_buf;
+static size_t ss_len;
+static void ss_put(const void* p, size_t n) { memcpy(ss_buf + ss_len, p, n); ss_len += n; }
+static void ss_get(void* p, size_t n) { memcpy(p, ss_buf + ss_len, n); ss_len += n; }
+static void savestate_roundtrip(int foreign)
+{
+   if (!ss_buf) ss_buf = malloc(1 << 20);
+   ss_len = 0;
+   S9xLowRAMSyncToRAM();
+   ss_put(&CPU, sizeof(CPU)); ss_put(&ICPU, sizeof(ICPU)); ss_put(&PPU, sizeof(PPU)); ss_put(&DMA, sizeof(DMA));
+   ss_put(Memory.VRAM, VRAM_SIZE); ss_put(Memory.RAM, RAM_SIZE); ss_put(Memory.SRAM, SRAM_SIZE);
+   ss_put(Memory.FillRAM, FILLRAM_SIZE); ss_put(&APU, sizeof(APU));
+   SIAPU iapu = IAPU;
+   if (foreign) {
+      const uintptr_t d = 0x13570000;
+      iapu.RAM += d; iapu.PC += d; iapu.DirectPage += d;
+      if (iapu.WaitAddress1) iapu.WaitAddress1 += d;
+      if (iapu.WaitAddress2) iapu.WaitAddress2 += d;
+   }
+   ss_put(&iapu, sizeof(iapu)); ss_put(IAPU.RAM, 0x10000);
+   SSoundData sd = SoundData;
+   SCPUState* cpu = (SCPUState*) ss_buf;
+   if (foreign) {
+      for (int i = 0; i < 8; i++)
+         if (sd.channels[i].echo_buf_ptr) sd.channels[i].echo_buf_ptr = (int32_t*) 0x1357;
+      cpu->PC += 0x2468000; cpu->PCBase += 0x2468000; cpu->PCAtOpcodeStart += 0x2468000;
+      cpu->WaitAddress = (uint8_t*) 0x2468;
+   }
+   ss_put(&sd, sizeof(sd));
+   size_t total = ss_len;
+
+   /* the local SPC700 RAM is somewhere else from now on, too */
+   uint8_t* moved = malloc(0x10000);
+   memcpy(moved, IAPU.RAM, 0x10000);
+   IAPU.RAM = moved;
+
+   S9xReset();
+   ss_len = 0;
+   ss_get(&CPU, sizeof(CPU)); ss_get(&ICPU, sizeof(ICPU)); ss_get(&PPU, sizeof(PPU)); ss_get(&DMA, sizeof(DMA));
+   ss_get(Memory.VRAM, VRAM_SIZE); ss_get(Memory.RAM, RAM_SIZE);
+   S9xLowRAMSyncFromRAM();
+   ss_get(Memory.SRAM, SRAM_SIZE); ss_get(Memory.FillRAM, FILLRAM_SIZE); ss_get(&APU, sizeof(APU));
+   uint8_t* apu_ram = IAPU.RAM;
+   ss_get(&IAPU, sizeof(IAPU));
+#ifndef OLD_LOAD
+   S9xRelocateAPUPointers(apu_ram);
+#endif
+   ss_get(IAPU.RAM, 0x10000); ss_get(&SoundData, sizeof(SoundData));
+   S9xLoadState();
+   printf("savestate: %zu bytes saved and loaded%s, IAPU.RAM %s\n", total, foreign ? " (foreign pointers)" : "",
+          IAPU.RAM == apu_ram ? "ok" : "WRONG");
+}
+
 int main(int argc, char** argv)
 {
    if (argc < 4) { fprintf(stderr, "usage: rom frames out\n"); return 2; }
@@ -121,6 +179,7 @@ int main(int argc, char** argv)
 #endif
    static int16_t snd[4096];
    int violations = 0, modes = 0;
+   uint64_t snd_hash = 0;
    for (frame_no = 0; frame_no < frames; frame_no++)
    {
       IPPU.RenderThisFrame = true;
@@ -138,6 +197,9 @@ int main(int argc, char** argv)
 #endif
       S9xMainLoop();
       S9xMixSamples(snd, 640);
+      for (int i = 0; i < 640; i++) snd_hash = snd_hash * 31 + (uint16_t) snd[i];
+      if (getenv("SAVESTATE_AT") && frame_no == atoi(getenv("SAVESTATE_AT")))
+         savestate_roundtrip(getenv("FOREIGN") != NULL);
       modes |= 1 << PPU.BGMode;
       int h = IPPU.RenderedScreenHeight;
       uint16_t row[240];
@@ -166,6 +228,6 @@ int main(int argc, char** argv)
           S9xRenderSplitStats.single, S9xRenderSplitStats.taken_back, S9xRenderSplitStats.share, S9xRenderSplitStats.min_us);
 #endif
    fclose(out);
-   printf("frames %d modes 0x%x violations %d\n", frames, modes, violations);
+   printf("frames %d modes 0x%x violations %d sound %016llx\n", frames, modes, violations, (unsigned long long) snd_hash);
    return violations ? 3 : 0;
 }

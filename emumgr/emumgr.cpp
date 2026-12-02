@@ -605,6 +605,7 @@ int load_state_handler(char *filename)
   int ret = SUCCESS;
   uint32_t br;
   bool fr;
+  uint8_t* apu_ram;
 
   em_printf("Loadstate handler called. File: %s..\n", filename);
 
@@ -666,7 +667,9 @@ int load_state_handler(char *filename)
     ret = ERR_SD_READING;
     goto bailout;
   }
+  apu_ram = IAPU.RAM;  // the file holds the saving machine's addresses
   fr = em_f_read((uint8_t*) &IAPU, sizeof(IAPU), &br);
+  S9xRelocateAPUPointers(apu_ram);  // also on failure: IAPU.RAM must stay valid
   if (!fr || (br != sizeof(IAPU))) {
     ret = ERR_SD_READING;
     goto bailout;

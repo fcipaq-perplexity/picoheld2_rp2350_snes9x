@@ -33,6 +33,16 @@ Adding `-fsanitize=thread` (to the compile and link lines of build.sh) checks fo
 the only expected report is two threads converting the same tile into the tile cache at the
 same time (identical data).
 
+Save states: `SAVESTATE_AT=n` saves the state after frame n (in memory, in the same order
+as emumgr's `save_state_handler`), resets and loads it again; `FOREIGN=1` first moves all
+pointers in the saved state by a fake offset, as if the state came from another platform
+(the ESP32-P4 port). Both runs must give identical output:
+```
+SAVESTATE_AT=400 ./h_new game.sfc 900 a.bin; SAVESTATE_AT=400 FOREIGN=1 ./h_new game.sfc 900 b.bin; cmp a.bin b.bin
+```
+(Against a run without save/load, the first frame after loading differs and the sound
+drifts slightly: some state, e.g. the echo buffer, is not part of a save state.)
+
 Test ROMs are not included. The PPU demos from github.com/PeterLemon/SNES (BG maps,
 HDMA, windows, mosaic, Mode 7, hi-res, interlace) were used: all lo-res ROMs render
 identically to the reference; hi-res (drawn at half width) and interlace (one field)

@@ -128,6 +128,7 @@ Both cost speed because of the PSRAM accesses, depending on the game a lot (Supe
 - The power is held by a GPIO latch (`PIN_PWR_EN`): any reset switches the machine off. Hence the crash reporter (below), which never resets.
 - Launched by the launcher, the app runs from a 5 MB flash slot that the boot ROM maps to `0x10000000`: never read or write flash at absolute addresses beyond the app (see "With the launcher").
 - Pico SDK 2.2.0's linker script reserves a 2 kB minimum heap and checks the SCRATCH banks properly; `audio_buf` had to move out of SCRATCH_Y because it overlapped the main stack.
+- Save states are the raw structs `CPU`, `ICPU`, `PPU`, `DMA`, `APU`, `IAPU` and `SoundData` plus the memories (`emumgr.cpp`, `save_state_handler`/`load_state_handler`). The structs have the same layout on the RP2350 and the ESP32-P4 (both 32 bit little-endian), so save states are interchangeable with the ESP32-P4 port, as long as both use the same `save.c` and the same struct definitions. The raw pointers in them (addresses of the saving machine) are repaired on loading: `S9xRelocateAPUPointers()` (SPC700) and `S9xLoadState()` (65816, sound). Changing one of these structs breaks existing save states.
 - PSRAM runs at 70 MHz (`sfe_pico_alloc_init` in `SNES.cpp`); raising it is a possible next step, but needs careful testing.
 
 ### Testing changes
