@@ -20,7 +20,7 @@
  
 #pragma once
 
-#define STR_MAIN_TITLE "Pico Held 2 Snes"
+#define STR_MAIN_TITLE "Snes9x"
 
 #define STR_ENABLED "enabled"
 #define STR_DISABLED "diabled"

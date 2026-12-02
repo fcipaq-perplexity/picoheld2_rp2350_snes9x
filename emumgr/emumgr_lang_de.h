@@ -26,7 +26,7 @@
 
 #pragma once
 
-#define STR_MAIN_TITLE "Hauptmen\xfc"
+#define STR_MAIN_TITLE "Snes9x"
 
 #define STR_ENABLED "aktiviert"
 #define STR_DISABLED "deaktiviert"

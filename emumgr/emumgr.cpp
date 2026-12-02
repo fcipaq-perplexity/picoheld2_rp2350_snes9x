@@ -1937,7 +1937,7 @@ void emumgr_menu(gbuffer_t fb) {
 #endif
 
   while (1) {
-    main_choice = selection_menu((char*) main_menu_items, true, false, true, 0, fb_saved);
+    main_choice = selection_menu((char*) main_menu_items, true, false, false, 0, fb_saved);
     switch (main_choice) {
       case 0:
         switch (rom_loaded) {
