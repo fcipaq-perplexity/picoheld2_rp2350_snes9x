@@ -9,7 +9,7 @@ It's based on Ducalex's Snes9x port for the Retro-Go project (https://github.com
 
 It's a SNES emulator running on the RP2350 microcontroller with just 520 KB of internal RAM and 8 MB PSRAM.
 It features a UI to configure the emulator, load and save games, and to load ROM files (from SD card into PSRAM).
-The target framerate is locked at 50 Hz. However, only a few games can consistently achieve this framerate. For less demanding titles like Super Mario World you get about 30-50 fps. More demanding games might cause framerates of 20 fps and below.
+The target framerate is locked at 50 Hz. Since the optimizations described in "Architecture and performance" below, many games run at or close to 50 fps (e.g. The Lion King: ~15 fps before, 50 fps now); demanding games can still drop frames.
 
 ## Building and flashing
 
@@ -38,25 +38,83 @@ python3 tools/prof_report.py --log serial_capture.txt build-prof/SNES.elf
 
 The report shows busy/idle time per core (core 0 = 65816 and rendering, core 1 = SPC700, audio and part of the rendering), the XIP cache hit rate (flash code and PSRAM data share that 16 kB cache), the hottest functions and code lines, hot functions that still run from flash, and RAM functions that were never sampled.
 
-## Performance notes
+## Architecture and performance
 
-- **SPC700 on core 1** (CMake option `APU_ON_CORE1`, default ON): the sound CPU runs in parallel with the 65816. Core 0 publishes its cycle count after every instruction and core 1 runs the SPC700 up to that point, so the APU never runs ahead of the CPU. When the 65816 accesses the APU ports ($2140-$217F) it first waits until the APU has caught up, so port communication behaves as in the original lockstep code. The SPC700 timers and the audio mixing (in small chunks) also run on core 1. Build with `-DAPU_ON_CORE1=OFF` to get the old lockstep behaviour back for comparison.
-- **First 8 kB of WRAM in internal RAM** (`S9xLowRAM`): direct page and stack are the hottest SNES memory, so they don't go through PSRAM. `Memory.RAM[0..0x1FFF]` is only filled when a state is saved.
-- **Rendering on both cores** (CMake option `RENDER_ON_CORE1`, default ON): every batch of lines the PPU renderer draws is split; core 0 draws the upper part, core 1 the lower part at the same time (emulation is stopped meanwhile, so the result is identical to one core). Core 1 runs a second copy of the renderer (`snes9x/render_core1.c`) with its own render state. If core 1 is busy, core 0 draws the rest itself; the split adapts to the speed of both cores. The tile cache has separate slots per colour depth so both cores can fill it at once.
-- **Sub screen** (menu: Options > Subscreen memory): by default the sub screen shares the frame buffer with the main screen. That is fast and fine for most games, but **some games show graphics glitches with colour math (transparency, fades, shadows) in this mode. If a game shows such glitches, switch "Subscreen memory" in the menu** to:
-  - "PSRAM for colour math": a separate sub screen buffer in PSRAM, used only for lines with colour math, or
-  - "PSRAM": always the separate buffer.
+This section explains how the emulator is laid out on the RP2350 and why, so that changes (by humans or AI assistants) don't undo the optimizations or break their invariants. The numbers come from the on-device profiler (see Profiling) and the PC render test (`tools/host_render_test`).
 
-  Both cost speed because of the PSRAM accesses, depending on the game a lot (Super Mario World intro: 50 fps shared, ~25 fps with "PSRAM for colour math").
-- Function placement in RAM follows the profiler output (see `tools/prof_report.py`).
+### Build options (CMake)
+
+| Option | Default | Effect |
+|---|---|---|
+| `APU_ON_CORE1` | ON | SPC700 (sound CPU) emulated on core 1, in parallel with the 65816 |
+| `RENDER_ON_CORE1` | ON | every batch of rendered lines is split between core 0 and core 1 |
+| `SNES_PROFILE` | OFF | PC sampling profiler, dump with SELECT + L + R |
+
+Turning an option off gives the previous single core behaviour, which is useful to check whether a bug or a slowdown comes from it.
+
+### Where things live
+
+The RP2350 has 520 kB of SRAM (512 kB main + two 4 kB scratch banks), 16 MB flash and 8 MB PSRAM. **Flash and PSRAM are both behind the QSPI memory interface (QMI) and share one 16 kB XIP cache.** Every cache miss, for code in flash or data in PSRAM, stalls the core for roughly 100 cycles, and both cores compete for that cache. Most of the work below is about keeping hot code and data out of it.
+
+| What | Where | Notes |
+|---|---|---|
+| Hot code: CPU core loop, memory access, hot 65816/SPC700 opcodes, tile renderers, mixer | SRAM (`__not_in_flash_func`) | chosen from profiler output; ~60 kB (incl. initialized data) |
+| Everything else (code) | flash | |
+| Frame buffers 2 x 240 x 240 x 16 bit | SRAM (`LCD_DPI::m_fb`, 230 kB) | scanned out directly by the LCD driver |
+| Z buffers (main + sub) 2 x 240 x 239 | SRAM (`ZBuffer`, `SubZBuffer` in `SNES.cpp`) | |
+| First 8 kB of WRAM (direct page, stack) | SRAM (`S9xLowRAM`) | see below |
+| Tile cache flags (7 kB) | SRAM (`TileCached`) | |
+| `IPPU` / `SoundData` | SCRATCH_X / SCRATCH_Y | the rest of these banks are the two cores' 2 kB stacks |
+| ROM (up to 5 MB), WRAM above 8 kB, VRAM, SRAM, APU RAM, tile cache (512 kB), separate sub screen buffer, profiler histogram | PSRAM | |
+
+RAM is almost full (~98.4 % used, ~8 kB free plus the 2 kB minimum heap). The linker prints the usage; keep an eye on it when adding RAM functions or buffers. Code placed in RAM that the profiler never samples should go back to flash (`tools/prof_report.py` lists it).
+
+### Cores
+
+- **Core 0**: 65816 CPU, DMA/HDMA, PPU register emulation, the upper part of every rendered batch of lines, LCD page flips, menu.
+- **Core 1** (`core1task` in `SNES.cpp`): the SPC700 (`snes9x/apu_core1.c`), audio mixing (in small chunks, so render jobs are picked up quickly), and the lower part of each rendered batch (`snes9x/render_split.c`). Core 1 never blocks; it loops over: pause request, render job, SPC700 slice, audio state machine.
+
+**SPC700 on core 1** (`apu_core1.h`): both cores count master cycles on a shared, wrapping 32 bit time line. Core 0 publishes its time after every 65816 instruction (`APU_EXECUTE()` -> `S9xAPUPublishCPUTime()`), core 1 runs the SPC700 up to that time, so the APU never runs ahead of the CPU - the same rule as the original lockstep loop. When the 65816 reads or writes the APU ports ($2140-$217F), `S9xAPUSync()` first waits until the APU has caught up, so the CPU/APU communication sees exactly the state it would in lockstep. The SPC700 timers are clocked on core 1 when its time crosses a scanline. While the menu is open, core 1 is paused (`S9xAPUCore1Pause/Resume`), because save states, reset and ROM loading touch the APU state. If core 1 doesn't catch up for 1 s, the crash reporter is called.
+
+**First 8 kB of WRAM in SRAM** (`memmap.c`, `S9xMapLowRAM`): the memory map entries for $0000-$1FFF (banks $00-$3F/$80-$BF and $7E) point to `S9xLowRAM`; the rest of WRAM stays in PSRAM. Direct page and stack are by far the most accessed SNES memory. `Memory.RAM[0..0x1FFF]` is unused while a game runs and only synchronized for save states (`S9xLowRAMSyncToRAM/FromRAM`); the $2180 WRAM port and DMA handle the split. Code running from WRAM across $1FFF/$2000 or HDMA tables crossing that boundary would not work (never seen).
+
+### Rendering pipeline
+
+Snes9x does not render line by line: `RenderLine` only records scroll / Mode 7 parameters per line, and `S9xUpdateScreen` draws all lines since the last call (a *batch*) whenever a PPU register changes that affects the picture, and at the end of the frame.
+
+`S9xUpdateScreen` (gfx.c) = setup (sprite tables `S9xSetupOBJ`, clip windows, register snapshot, sub screen buffer choice, direct colour maps) + `S9xRenderLines(starty, endy)`, which does everything else line by line: z-buffer clear, sub screen, main screen, colour math / backdrop.
+
+**240 x 240 output** (gfx.h `SNES_VIS_*`): the LCD shows 240 x 240, so only SNES columns 8..247 are visible. The frame buffer, z buffers and the optional sub screen buffer are 240 pixels wide, and `GFX.Screen` / `GFX.ZBuffer` point 8 pixels *before* each row, so the renderer keeps using SNES x coordinates. **Invariant: the renderer must only write x = 8..247.** This is enforced by limiting the clip windows of all layers to [8, 248) (`ComputeClipWindows` in clip.c) and the full-row loops in `S9xRenderLines`. A write outside that range lands in the neighbouring row (or outside the buffer on the first/last row). 224 line games are centred (8 black rows above and below), 239 line (overscan) games fill the screen. Hi-res modes 5/6 are drawn at half width (no colour math in those batches), interlace shows one field. The port hands over each back buffer with `S9xSetFrameBuffers()`, which takes effect immediately (a long DMA can start the next frame's refresh before `S9xMainLoop` returns). Skipping the 16 invisible columns saves 6-11 % of the rendering work.
+
+**Rendering on both cores** (`render_core1.h`, `render_split.c`, `render_core1.c`): each batch is split by lines - core 0 renders the upper part, core 1 the lower part, at the same time. Emulation is stopped while a batch is drawn, so the PPU state is constant and **the output is bit-identical to one core** (verified on the PC). Details:
+- `render_core1.c` compiles `gfx.c` and `tile.c` a second time for core 1, with its own render state (`GFX` -> `GFX1`, `TBG` -> `TBG1`, own static variables) and all global functions renamed to `c1_*`. That copy runs from flash, except its five hottest functions.
+- Shared, read-only data while drawing: PPU state, VRAM, `LineData`/`LineMatrixData`, sprite tables (`GFXOBJ`, moved out of `GFX` so the per core state is small), the tile bit masks. Their definitions are guarded with `#ifndef RENDER_CORE1_COPY` so the copy doesn't duplicate them.
+- **When you add a global function or variable to gfx.c or tile.c:** a function needs a `c1_` rename in `render_core1.c`; shared data needs the `RENDER_CORE1_COPY` guard; per core state belongs in `GFX`/`TBG` or a `static`. Anything the renderer writes besides its own rows of the frame/z buffers is a race.
+- The hand-over uses acquire/release atomics on `S9xRenderJobState`. If core 1 hasn't started its part when core 0 is done, core 0 takes it back - never slower than one core per batch, no deadlock. The share of lines for core 1 adapts to the measured time per line of both cores; batches whose estimated time is below a minimum (which also adapts) are not split.
+- The tile cache has separate slots and flags per colour depth (`TILE_CACHE_BASE` in ppu.h), so 2bpp and 4bpp layers don't evict each other and both cores can fill it at the same time (two cores converting the same tile write identical data; the flag is published with a release store).
+- **Known issue:** some games got slower with two core rendering (probably many small batches per frame, or core 1's flash code competing for the XIP cache). The profile dump shows the split statistics (`render_split ...`); compare with `-DRENDER_ON_CORE1=OFF`.
+
+**Sub screen** (menu: Options > Subscreen memory): by default the sub screen shares the frame buffer with the main screen. That is fast and fine for most games, but **some games show graphics glitches with colour math (transparency, fades, shadows) in this mode. If a game shows such glitches, switch "Subscreen memory" in the menu** to:
+- "PSRAM for colour math": a separate sub screen buffer in PSRAM, used only for batches with colour math (the only ones that draw a sub screen), or
+- "PSRAM": always the separate buffer.
+
+Both cost speed because of the PSRAM accesses, depending on the game a lot (Super Mario World intro: 50 fps shared, ~25 fps with "PSRAM for colour math"). Modes: `SUBSCREEN_*` in gfx.h. `S9xSetupOBJ` uses the separate buffer as scratch memory in every mode (in the frame buffer it would overwrite lines already drawn when sprites change mid-frame).
+
+### Other notes
+
+- `COLOR_SUB1_2` (subtract and halve) computes what the original 128 kB `GFX.ZERO` lookup table contained; that table is not allocated on this port (it used to be read through a NULL pointer, crashing e.g. Donkey Kong Country).
+- The power is held by a GPIO latch (`PIN_PWR_EN`): any reset switches the machine off. Hence the crash reporter (below), which never resets.
+- Pico SDK 2.2.0's linker script reserves a 2 kB minimum heap and checks the SCRATCH banks properly; `audio_buf` had to move out of SCRATCH_Y because it overlapped the main stack.
+- PSRAM runs at 70 MHz (`sfe_pico_alloc_init` in `SNES.cpp`); raising it is a possible next step, but needs careful testing.
+
+### Testing changes
+
+- On the device: the profiler (`SNES_PROFILE`) shows where time goes and the XIP cache hit rate.
+- On the PC: `tools/host_render_test` runs the core with test ROMs and compares frames bit by bit - the 240 pixel renderer against the original 256 pixel one (columns 8..247), two core against single core rendering (as threads, also with fixed split points), and checks for writes outside the buffers. Run it after any change to `gfx.c`, `tile.c`, `clip.c` or `render_*`. See its README.
 
 ## Crash reports
 
 The machine holds its own power on, so a reset (watchdog, lockup) used to switch it off silently. `debug/crash.c` catches HardFaults on both cores, hangs (watchdog about to expire), core 1 not responding and panics, keeps the power on and shows a report on the screen and over USB serial (every 2 s) with the registers, fault status and the emulated CPU program counters. Look up `pc`/`lr` with `arm-none-eabi-addr2line -f -e SNES.elf <address>` (use the ELF of the exact build). After 2 minutes the machine switches off.
-
-## Display: 240 x 240
-
-The LCD shows 240 x 240 pixels (720 x 720 at 3x). The SNES picture is 256 pixels wide, of which columns 8..247 are shown. The renderer only draws those 240 columns into a 240 x 240 frame buffer that the LCD driver scans out directly; 224 line games are centred with 8 black lines above and below, games using the 239 line (overscan) mode fill the screen. Hi-res modes 5/6 are drawn at half width, interlace shows one field. See `SNES_VIS_*` in `snes9x/gfx.h` and `tools/host_render_test` for the PC test that compares the renderer with the original one.
 
 ## Directory structure
 
