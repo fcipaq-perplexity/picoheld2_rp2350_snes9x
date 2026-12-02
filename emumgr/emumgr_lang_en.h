@@ -52,6 +52,7 @@
 #define STR_OPTIONS "Settings"
 #define STR_LAUNCH "Start"
 #define STR_SHUTDOWN "Shut down"
+#define STR_TO_LAUNCHER "Back to launcher"
 #define STR_ABOUT "About"
 
 #define STR_BAT "Show Battery"

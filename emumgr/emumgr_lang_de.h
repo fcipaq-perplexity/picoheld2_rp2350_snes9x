@@ -59,6 +59,7 @@
 #define STR_OPTIONS "Einstellungen"
 #define STR_LAUNCH "Starten"
 #define STR_SHUTDOWN "Ausschalten"
+#define STR_TO_LAUNCHER "Zur""\xfc""ck zum Launcher"
 #define STR_ABOUT "Info"
 
 #define STR_BAT "Batterieanzeige"
