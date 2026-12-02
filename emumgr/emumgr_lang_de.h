@@ -26,7 +26,7 @@
 
 #pragma once
 
-#define STR_MAIN_TITLE "Hauptmen\xfc"
+#define STR_MAIN_TITLE "Snes9x"
 
 #define STR_ENABLED "aktiviert"
 #define STR_DISABLED "deaktiviert"
@@ -59,6 +59,7 @@
 #define STR_OPTIONS "Einstellungen"
 #define STR_LAUNCH "Starten"
 #define STR_SHUTDOWN "Ausschalten"
+#define STR_TO_LAUNCHER "Zur""\xfc""ck zum Launcher"
 #define STR_ABOUT "Info"
 
 #define STR_BAT "Batterieanzeige"

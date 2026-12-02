@@ -53,6 +53,12 @@ extern "C" {
 
 #include <utility>  // debug printf
 
+// Pico Held 2 launcher support (app_support/, see the launcher's README)
+extern "C" {
+#include "ph2_app.h"
+#include "ph2_settings.h"
+}
+
 #ifdef CAP_FLASH_ROM
 //#define HEADER_ROM
 #ifdef HEADER_ROM
@@ -184,6 +190,7 @@ const char* main_menu_items = { STR_MAIN_TITLE"\0"\
                                  STR_SEL_ROM"\0"\
                                  STR_OPTIONS"\0"\
                                  STR_ABOUT"\0"\
+                                 STR_TO_LAUNCHER"\0"\
                                  STR_SHUTDOWN"\0"\
                                  MENU_LST };
 
@@ -1726,6 +1733,117 @@ int menu_loadfile(gbuffer_t fb) {
   return ret;
 }
 
+/* ----------------- shared settings file (SD card, /config/settings.ini) -----------------
+ * brightness and volume are shared with the launcher and all other apps; the
+ * snes.* keys are this app's own. Values as last read or written, to save only
+ * what changed. */
+#define KEY_SNES_REGION    "snes.region"      // 0 = auto, 1 = PAL, 2 = NTSC
+#define KEY_SNES_SHOW_FPS  "snes.show_fps"    // 0 / 1
+#define KEY_SNES_SHOW_BAT  "snes.show_bat"    // 0 / 1
+#define KEY_SNES_SUBSCREEN "snes.subscreen"   // SUBSCREEN_* in snes9x/gfx.h
+
+static struct {
+  bool valid;
+  int brightness, volume, region, show_fps, show_bat, subscreen;
+} settings_file;
+
+// ph2_settings' work buffers (8.5 kB) in PSRAM instead of static RAM - only used in the menu
+extern "C" void ph2_settings_get_buffers(char** file_buffer, char** out_buffer) {
+  static char* buf = NULL;
+  if (!buf)
+    buf = (char*) em_psram_malloc((PH2_SETTINGS_MAX_SIZE + 1) + (PH2_SETTINGS_MAX_SIZE + 256));
+  *file_buffer = buf;
+  *out_buffer = buf + PH2_SETTINGS_MAX_SIZE + 1;
+}
+
+static int clamp_int(int v, int lo, int hi) {
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static void apply_region() {
+  Settings.ForcePAL = (emulator_state.region == 1);
+  Settings.ForceNTSC = (emulator_state.region == 2);
+}
+
+// needs the SD card mounted (em_sd_init)
+static void settings_load() {
+  ph2_settings_t s;
+  ph2_settings_load(&s);   // defaults if there is no file
+  emulator_state.brightness = clamp_int(s.brightness, PH2_BRIGHTNESS_MIN, PH2_BRIGHTNESS_MAX);
+  emulator_state.volume = clamp_int(s.volume, PH2_VOLUME_MIN, PH2_VOLUME_MAX);
+  emulator_state.region = clamp_int(ph2_settings_get_int(KEY_SNES_REGION, 0), 0, 2);
+  emulator_state.show_fps = ph2_settings_get_int(KEY_SNES_SHOW_FPS, 0) != 0;
+  emulator_state.show_bat = ph2_settings_get_int(KEY_SNES_SHOW_BAT, 0) != 0;
+  emulator_state.subscreen_mode = clamp_int(ph2_settings_get_int(KEY_SNES_SUBSCREEN, SUBSCREEN_SHARED), 0, 2);
+  apply_region();
+
+  settings_file.brightness = emulator_state.brightness;
+  settings_file.volume = emulator_state.volume;
+  settings_file.region = emulator_state.region;
+  settings_file.show_fps = emulator_state.show_fps;
+  settings_file.show_bat = emulator_state.show_bat;
+  settings_file.subscreen = emulator_state.subscreen_mode;
+  settings_file.valid = true;
+}
+
+// writes the values that changed since they were loaded / last saved
+static void settings_save() {
+  if (!em_sd_init())
+    return;
+
+  if (!settings_file.valid) {
+    // the file could not be read at start: start from what is there now
+    settings_file.brightness = settings_file.volume = -1;
+    settings_file.region = settings_file.show_fps = settings_file.show_bat = settings_file.subscreen = -1;
+    settings_file.valid = true;
+  }
+
+  if (emulator_state.brightness != settings_file.brightness || emulator_state.volume != settings_file.volume) {
+    ph2_settings_t s;
+    s.brightness = emulator_state.brightness;
+    s.volume = emulator_state.volume;
+    if (ph2_settings_save(&s)) {
+      settings_file.brightness = s.brightness;
+      settings_file.volume = s.volume;
+    }
+  }
+  if (emulator_state.region != settings_file.region && ph2_settings_set_int(KEY_SNES_REGION, emulator_state.region))
+    settings_file.region = emulator_state.region;
+  if ((int) emulator_state.show_fps != settings_file.show_fps && ph2_settings_set_int(KEY_SNES_SHOW_FPS, emulator_state.show_fps))
+    settings_file.show_fps = emulator_state.show_fps;
+  if ((int) emulator_state.show_bat != settings_file.show_bat && ph2_settings_set_int(KEY_SNES_SHOW_BAT, emulator_state.show_bat))
+    settings_file.show_bat = emulator_state.show_bat;
+  if (emulator_state.subscreen_mode != settings_file.subscreen && ph2_settings_set_int(KEY_SNES_SUBSCREEN, emulator_state.subscreen_mode))
+    settings_file.subscreen = emulator_state.subscreen_mode;
+}
+
+/* ------------------------------- back to launcher ------------------------------- */
+
+static void back_to_launcher() {
+  settings_save();
+
+  // picoengine apps (the launcher too) enter BOOTSEL when A, B, X or Y is held at start
+  bool pressed;
+  do {
+    sleep_ms(10);
+    ctrl_button_state_update();
+    pressed = false;
+    for (int b = 0; b < NUM_BTNS; b++)
+      pressed |= ctrl_is_pressed(b);
+  } while (pressed);
+
+  em_lcd_backlight_set(0);
+  snd_mute();
+  em_sd_deinit();
+
+  // stops core 1, DMA, PIO, interrupts and the watchdog, then starts the launcher
+  // without a reset (a reset would switch the Pico Held 2 off)
+  ph2_return_to_launcher();
+
+  // only gets here if there is no launcher at flash offset 0
+  pwr_shutdown();
+}
+
 void bl_fade_in() {
 #define BL_FADE_STEPS (50)
   float delta = (float) emulator_state.brightness / (float) BL_FADE_STEPS;
@@ -1777,11 +1895,13 @@ void emumgr_menu(gbuffer_t fb) {
   if (menu_first_run) {
     em_hal_init();
 
-    // TODO: fixme
-    emulator_state.brightness = 40;
-    emulator_state.volume = 2;
+    // defaults, then the shared settings file (if there is an SD card)
+    emulator_state.brightness = PH2_BRIGHTNESS_DEFAULT;
+    emulator_state.volume = PH2_VOLUME_DEFAULT;
     emulator_state.show_bat = false;
     emulator_state.show_fps = false;
+    if (em_sd_init())
+      settings_load();
 
     stars_init();
     bl_fade_in();
@@ -1817,7 +1937,7 @@ void emumgr_menu(gbuffer_t fb) {
 #endif
 
   while (1) {
-    main_choice = selection_menu((char*) main_menu_items, true, false, true, 0, fb_saved);
+    main_choice = selection_menu((char*) main_menu_items, true, false, false, 0, fb_saved);
     switch (main_choice) {
       case 0:
         switch (rom_loaded) {
@@ -2079,6 +2199,10 @@ void emumgr_menu(gbuffer_t fb) {
         message(about, true, 0, fb_saved);
         break;  
       case 8:
+        back_to_launcher();
+        break;
+      case 9:
+        settings_save();
         pwr_shutdown();
         break;  
       default:
@@ -2090,6 +2214,7 @@ leave:
 
   em_lcd_refresh();  // for FRR this does nothing
 
+  settings_save();   // brightness, volume, options changed in the menu
   em_sd_deinit();
   if (!emulator_state.muted)
     snd_unmute();

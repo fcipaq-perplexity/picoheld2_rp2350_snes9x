@@ -13,12 +13,34 @@ The target framerate is locked at 50 Hz. Since the optimizations described in "A
 
 ## Building and flashing
 
-Build with Pico SDK 2.2.0 (2.1.1 works as well).
-Prebuilt versions are in the `artifacts` directory:
-- `SNES.uf2`: normal build
-- `SNES_profile.uf2`: build with the profiler (see below); `SNES_profile.elf` is the matching ELF for `tools/prof_report.py`
+Build with Pico SDK 2.2.0. The board is `pico_held_2` (`boards/pico_held_2.h`, the same file as in the launcher project).
 
-Turn off the Pico Held 2, then hold SELECT while pressing POWER (i.e. START) to enter bootloader mode.
+```
+mkdir build && cd build
+cmake .. && make -j
+```
+
+Output: `build/SNES.bin` (for the launcher) and `build/SNES.uf2` (stand-alone).
+
+Prebuilt versions are in the `artifacts` directory:
+- `Snes9x.fap`: for the launcher (this is `SNES.bin`), `Snes9x_profile.fap` with the profiler
+- `SNES.uf2`: stand-alone, `SNES_profile.uf2` with the profiler
+- `SNES.elf`, `SNES_profile.elf`: the matching ELF files (for crash reports and `tools/prof_report.py`)
+
+### With the launcher (recommended)
+
+The [Pico Held 2 launcher](https://github.com/fcipaq-perplexity/picoheld2_flash_launcher_rp2350) lives at the start of the flash and starts apps from the SD card. Copy `Snes9x.fap` (i.e. `build/SNES.bin`, **not** the `.uf2`) to `/apps/` on the SD card and choose it in the launcher; ROMs stay in the emulator's ROM folder as before. The menu entry "Back to launcher" returns to the launcher, "Shut down" switches off.
+
+What the app does for the launcher (see the launcher's README, "Making apps launcher-friendly"):
+- `app_support/` (copied from the launcher project) latches the power (`PWR_EN`) right after the SDK's GPIO reset, long before `main()`, because an app started by the launcher is not held on by the power button any more.
+- Brightness and volume come from the shared settings file `/config/settings.ini` on the SD card and are written back when they are changed in the menu, so the launcher and other apps use them too. The emulator's own options are stored there as well (`snes.region`, `snes.show_fps`, `snes.show_bat`, `snes.subscreen`).
+- No flash access outside the app's own slot: `CAP_FLASH_ROM` (ROM in flash at offset 5 MB) is switched off.
+- "Back to launcher" waits until all buttons are released (otherwise picoengine would enter BOOTSEL), then `ph2_return_to_launcher()` stops core 1, DMA, interrupts and the watchdog and chain-loads the launcher without a reset (a reset would switch the device off).
+- RAM: the settings code's work buffers are in PSRAM (`ph2_settings_get_buffers()` in emumgr.cpp) and the boot ROM's work area for chain-loading is the z buffer (`ph2_chain_workarea()` in SNES.cpp), both through optional hooks added to `app_support`, which saves 12.5 kB of static RAM.
+
+### Stand-alone
+
+Turn off the Pico Held 2, then hold SELECT while pressing POWER (i.e. START) to enter bootloader mode, and copy `SNES.uf2`. **On a device with the launcher installed, don't do this**: the partition table puts the UF2 at offset 0, i.e. over the launcher. Install the launcher again afterwards to undo it.
 
 ## Profiling
 
@@ -104,6 +126,7 @@ Both cost speed because of the PSRAM accesses, depending on the game a lot (Supe
 
 - `COLOR_SUB1_2` (subtract and halve) computes what the original 128 kB `GFX.ZERO` lookup table contained; that table is not allocated on this port (it used to be read through a NULL pointer, crashing e.g. Donkey Kong Country).
 - The power is held by a GPIO latch (`PIN_PWR_EN`): any reset switches the machine off. Hence the crash reporter (below), which never resets.
+- Launched by the launcher, the app runs from a 5 MB flash slot that the boot ROM maps to `0x10000000`: never read or write flash at absolute addresses beyond the app (see "With the launcher").
 - Pico SDK 2.2.0's linker script reserves a 2 kB minimum heap and checks the SCRATCH banks properly; `audio_buf` had to move out of SCRATCH_Y because it overlapped the main stack.
 - PSRAM runs at 70 MHz (`sfe_pico_alloc_init` in `SNES.cpp`); raising it is a possible next step, but needs careful testing.
 
@@ -142,7 +165,10 @@ Crash / hang reporter (see Crash reports)
 `prof_report.py` (profiler report) and `host_render_test` (PC test of the renderer)
 
 ### artifacts
-Prebuilt, flashable builds
+Prebuilt builds (`.fap` for the launcher, `.uf2` stand-alone, `.elf`)
+
+### app_support, boards
+Launcher support code and the `pico_held_2` board definition, copied from the launcher project (picoheld2_flash_launcher_rp2350). `app_support` has two additional optional hooks (`ph2_settings_get_buffers`, `ph2_chain_workarea`) that let an app provide its own buffers; the defaults behave as before.
 
 ### sparkfun_pico
 PSRAM driver (see credits below)

@@ -27,7 +27,10 @@
 #define DIRECTORY_BUFFER_SIZE (DIRECTORY_MAX_ITEMS * MAX_ITEM_LEN + 1)
 
 #define FLASH_ROM_ADDRESS (0x500000 + XIP_BASE)
-#define CAP_FLASH_ROM
+// CAP_FLASH_ROM must stay off: started by the launcher, the app runs from a 5 MB flash slot
+// (mapped to 0x10000000) and FLASH_ROM_ADDRESS (exactly 5 MB) lies outside of it - reading it
+// faults, writing there would destroy another slot. See the launcher's README.
+//#define CAP_FLASH_ROM
 #define CAP_MANUAL_FRAMEDROP
 
 /* ============================================ HAL ===================================================*/

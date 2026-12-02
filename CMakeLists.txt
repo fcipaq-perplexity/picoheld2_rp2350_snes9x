@@ -23,7 +23,10 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-set(PICO_BOARD pimoroni_pga2350 CACHE STRING "Board type")
+# Custom board for the Pico Held 2 (boards/pico_held_2.h, from the launcher project
+# picoheld2_flash_launcher_rp2350)
+set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
+set(PICO_BOARD pico_held_2 CACHE STRING "Board type")
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
@@ -104,6 +107,10 @@ add_subdirectory(picoengine)
 add_subdirectory(sparkfun_pico)
 add_subdirectory(pico_fatfs)
 add_subdirectory(emumgr)
+# Launcher support (copied from picoheld2_flash_launcher_rp2350/app_support):
+# power latch before main(), "back to launcher", shared settings file
+add_subdirectory(app_support ph2_app_support)
+target_link_libraries(SNES ph2_app_support ph2_settings)
 
 target_link_options(SNES PRIVATE -Wl,--print-memory-usage)
 target_compile_options(SNES PRIVATE -fstack-usage)

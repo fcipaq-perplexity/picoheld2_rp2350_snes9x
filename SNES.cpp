@@ -65,7 +65,7 @@ extern "C" {
 
 // display
 // 240 pixels wide (only SNES columns 8..247 are visible on the LCD), up to 239 lines
-uint8_t ZBuffer[SNES_VIS_WIDTH * SNES_HEIGHT_EXTENDED * 1];
+uint8_t ZBuffer[SNES_VIS_WIDTH * SNES_HEIGHT_EXTENDED * 1] __attribute__((aligned(16)));  // aligned: see ph2_chain_workarea
 uint8_t SubZBuffer[SNES_VIS_WIDTH * SNES_HEIGHT_EXTENDED * 1];
 
 LCD_DPI lcd = LCD_DPI();
@@ -220,6 +220,15 @@ static int crash_context(char* buf, int len)
   return snprintf(buf, len, "65816 PB:PC %02x:%04x  SPC700 PC %04x  V-line %d\n",
                   (unsigned) ICPU.Registers.PB, (unsigned) (CPU.PC - CPU.PCBase) & 0xffff,
                   (unsigned) (IAPU.PC - IAPU.RAM) & 0xffff, (int) CPU.V_Counter);
+}
+
+// Work area for the boot ROM when going back to the launcher (app_support/ph2_chain.c).
+// It is used after core 1, DMA and interrupts are stopped, so the z buffer is free then;
+// this saves the 4 kB static default.
+extern "C" uint8_t* ph2_chain_workarea(uint32_t* size)
+{
+  *size = 4096;
+  return ZBuffer;
 }
 
 static void crash_shutdown(void)
