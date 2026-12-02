@@ -13,6 +13,7 @@
 
 #include "pico/stdlib.h"
 #include "pico/bootrom.h"
+#include "pico/bootrom/lock.h"
 #include "hardware/sync.h"
 #include "hardware/resets.h"
 #include "hardware/watchdog.h"
@@ -44,7 +45,11 @@ static int __no_inline_not_in_flash_func(chain_from_ram)(rom_chain_image_fn chai
   // the cache holds lines read through the old mapping
   xip_cache_invalidate_all();
 
-  return chain(workarea, workarea_size, base, size);
+  int ret = chain(workarea, workarea_size, base, size);
+
+  // only get here on failure
+  bootrom_acquire_lock_blocking(BOOTROM_LOCK_ENABLE);
+  return ret;
 }
 
 int ph2_chain_flash_image(uint32_t flash_offset, uint32_t size) {
@@ -90,6 +95,12 @@ int ph2_chain_flash_image(uint32_t flash_offset, uint32_t size) {
   }
   __dsb();
   __isb();
+
+  // The SDK turns on the boot ROM's lock checking at start-up (it holds BOOTROM_LOCK_ENABLE).
+  // chain_image then fails with BOOTROM_ERROR_LOCK_REQUIRED, as it uses resources (flash,
+  // SHA-256) whose locks the caller does not hold. The SDK's own rom_chain_image() releases
+  // the lock first, too.
+  bootrom_release_lock(BOOTROM_LOCK_ENABLE);
 
   uint32_t workarea_size;
   uint8_t* workarea = ph2_chain_workarea(&workarea_size);
