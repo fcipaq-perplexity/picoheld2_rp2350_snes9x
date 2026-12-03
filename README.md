@@ -13,7 +13,7 @@ The target framerate is locked at 50 Hz. Since the optimizations described in "A
 
 ## Building and flashing
 
-Build with Pico SDK 2.2.0 (2.1.1, which the VS Code extension block in CMakeLists.txt names, builds too). The board is `pico_held_2` (`boards/pico_held_2.h`, the same file as in the launcher project).
+Build with Pico SDK 2.2.0 (set in the VS Code extension block of CMakeLists.txt; 2.1.1 builds too). The board is `pico_held_2` (`boards/pico_held_2.h`, the same file as in the launcher project).
 
 ```
 mkdir build && cd build
