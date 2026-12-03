@@ -19,7 +19,9 @@
 #ifndef _BOARDS_PICO_HELD_2_H
 #define _BOARDS_PICO_HELD_2_H
 
-pico_board_cmake_set(PICO_PLATFORM, rp2350)
+// Board settings for CMake. Written in the comment form, which SDK 2.1.x and 2.2.x both
+// read (the pico_board_cmake_set(...) form only exists since SDK 2.2.0).
+// pico_cmake_set PICO_PLATFORM=rp2350
 
 // For board detection
 #define PICO_HELD_2
@@ -79,7 +81,7 @@ pico_board_cmake_set(PICO_PLATFORM, rp2350)
 #define PICO_FLASH_SPI_CLKDIV 2
 #endif
 
-pico_board_cmake_set_default(PICO_FLASH_SIZE_BYTES, (16 * 1024 * 1024))
+// pico_cmake_set_default PICO_FLASH_SIZE_BYTES = (16 * 1024 * 1024)
 #ifndef PICO_FLASH_SIZE_BYTES
 #define PICO_FLASH_SIZE_BYTES (16 * 1024 * 1024)
 #endif
@@ -88,7 +90,7 @@ pico_board_cmake_set_default(PICO_FLASH_SIZE_BYTES, (16 * 1024 * 1024))
 // no PICO_VBUS_PIN
 // no PICO_VSYS_PIN
 
-pico_board_cmake_set_default(PICO_RP2350_A2_SUPPORTED, 1)
+// pico_cmake_set_default PICO_RP2350_A2_SUPPORTED = 1
 #ifndef PICO_RP2350_A2_SUPPORTED
 #define PICO_RP2350_A2_SUPPORTED 1
 #endif
