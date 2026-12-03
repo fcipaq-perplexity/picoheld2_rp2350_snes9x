@@ -11,6 +11,9 @@
 #include "display.h"
 #include "cpuexec.h"
 #include "save.h"
+#ifdef CALLGRIND
+#include <valgrind/callgrind.h>
+#endif
 #include "ppu.h"
 #if RENDER_ON_CORE1
 #include <pthread.h>
@@ -65,6 +68,25 @@ static int check_guard(uint8_t* p, size_t n, const char* name)
 
 #ifdef FLUSH_STATS
 uint32_t S9xFlushReg, S9xFlushCount[0x101], S9xFlushCG[256];
+static int stats_frames;
+#ifdef M7_CACHESIM
+/* RP2350 XIP cache: 16 kB, 2 ways, 8 byte lines -> 1024 sets. Only the Mode 7 VRAM
+ * reads are simulated (code, ROM and other data compete for the cache, too). */
+static uint32_t m7_tag[1024][2], m7_lru[1024], m7_px, m7_miss, m7_cnt_on;
+static void m7_access(uint32_t addr)
+{
+   uint32_t line = addr >> 3, set = line & 1023, tag = line >> 10 | 0x80000000u;
+   if (m7_tag[set][0] == tag) { m7_lru[set] = 1; return; }
+   if (m7_tag[set][1] == tag) { m7_lru[set] = 0; return; }
+   m7_miss += m7_cnt_on;
+   m7_tag[set][m7_lru[set]] = tag; m7_lru[set] ^= 1;
+}
+uint32_t m7_oob, m7_rep[4];
+static const char* m7_vn[16]; static uint32_t m7_vc[16];
+void m7_var(const char* n) { int i; if (!m7_cnt_on) return; for (i = 0; i < 16 && m7_vn[i] && m7_vn[i] != n; i++); if (i < 16) { m7_vn[i] = n; m7_vc[i]++; } }
+void m7_trace(uint32_t a, uint32_t b) { m7_px += m7_cnt_on; m7_access(a); m7_access(b); }
+#endif
+uint32_t S9xFlushLines[5];
 #endif
 
 /* LOADSTATE=file: load a save state written by emumgr (same layout as on the device:
@@ -226,6 +248,22 @@ int main(int argc, char** argv)
          if (subbuf) violations += check_guard(subbuf, fbsz, "subscreen");
       }
 #endif
+#ifdef CALLGRIND
+      if (getenv("STATS_FROM") && frame_no == atoi(getenv("STATS_FROM")))
+         CALLGRIND_TOGGLE_COLLECT;
+#endif
+#ifdef FLUSH_STATS
+      if (getenv("STATS_FROM") && frame_no == atoi(getenv("STATS_FROM")))
+      {   /* count only from this frame on */
+         memset(S9xFlushCount, 0, sizeof(S9xFlushCount));
+         memset(S9xFlushCG, 0, sizeof(S9xFlushCG));
+         memset(S9xFlushLines, 0, sizeof(S9xFlushLines));
+         stats_frames = frames - frame_no;
+#ifdef M7_CACHESIM
+         m7_cnt_on = 1; m7_oob = 0; memset(m7_rep, 0, sizeof(m7_rep));
+#endif
+      }
+#endif
       S9xMainLoop();
       S9xMixSamples(snd, 640);
       for (int i = 0; i < 640; i++) snd_hash = snd_hash * 31 + (uint16_t) snd[i];
@@ -262,14 +300,33 @@ int main(int argc, char** argv)
 #ifdef FLUSH_STATS
    {
       uint32_t total = 0;
-      for (int i = 0; i < 0x100; i++) total += S9xFlushCount[i];
-      printf("render batches started by register writes: %u (%.1f per frame)\n", total, (double) total / frames);
+      if (!stats_frames) stats_frames = frames;
+#ifdef M7_CACHESIM
+      printf("mode 7: %.0f pixels per frame, %.0f VRAM cache misses per frame (%.1f%% of the reads)\n",
+             (double) m7_px / stats_frames, (double) m7_miss / stats_frames, 100.0 * m7_miss / (2.0 * m7_px + 1));
+      printf("mode 7: %.0f pixels per frame outside the map; span pixels per frame by repeat mode 0/1/2/3: %.0f %.0f %.0f %.0f\n",
+             (double) m7_oob / stats_frames, (double) m7_rep[0] / stats_frames, (double) m7_rep[1] / stats_frames,
+             (double) m7_rep[2] / stats_frames, (double) m7_rep[3] / stats_frames);
+      for (int i = 0; i < 16 && m7_vn[i]; i++) printf("  %s: %.1f calls per frame\n", m7_vn[i], (double) m7_vc[i] / stats_frames);
+#endif
+      for (int i = 0; i <= 0x100; i++) total += S9xFlushCount[i];
+      printf("render batches started by register writes: %u (%.1f per frame)\n", total, (double) total / stats_frames);
       for (int i = 0; i < 0x100; i++)
          if (S9xFlushCount[i])
-            printf("  $21%02x: %8u  %5.1f per frame\n", i, S9xFlushCount[i], (double) S9xFlushCount[i] / frames);
+            printf("  $21%02x: %8u  %5.1f per frame\n", i, S9xFlushCount[i], (double) S9xFlushCount[i] / stats_frames);
+      if (S9xFlushCount[0x100])
+         printf("  end of frame: %8u  %5.1f per frame\n", S9xFlushCount[0x100], (double) S9xFlushCount[0x100] / stats_frames);
+      {
+         const char* names[5] = { "1-3", "4-7", "8-15", "16-63", "64+" };
+         uint32_t all = 0;
+         for (int i = 0; i < 5; i++) all += S9xFlushLines[i];
+         printf("  lines drawn in batches of (lines): ");
+         for (int i = 0; i < 5; i++) printf("%s: %.0f%%  ", names[i], all ? 100.0 * S9xFlushLines[i] / all : 0.0);
+         printf("\n");
+      }
       for (int i = 0; i < 0x100; i++)
-         if (S9xFlushCG[i])
-            printf("  palette colour %3d: %5.1f per frame\n", i, (double) S9xFlushCG[i] / frames);
+         if (S9xFlushCG[i] * 10 >= (uint32_t) stats_frames)
+            printf("  palette colour %3d: %5.1f per frame\n", i, (double) S9xFlushCG[i] / stats_frames);
    }
 #endif
    printf("frames %d modes 0x%x violations %d sound %016llx\n", frames, modes, violations, (unsigned long long) snd_hash);

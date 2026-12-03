@@ -376,6 +376,9 @@ void S9xEndScreenRefresh(void)
 {
    if (IPPU.RenderThisFrame)
    {
+#ifdef FLUSH_STATS
+      S9xFlushReg = 0x100;   /* end of frame */
+#endif
       FLUSH_REDRAW();
       if (IPPU.ColorsChanged)
       {
@@ -1918,6 +1921,20 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
    }
 }
 
+#ifdef M7_CACHESIM   /* host test only: XIP cache simulation of the Mode 7 VRAM reads, pixel and variant counts */
+void m7_trace(uint32_t a, uint32_t b);
+#define M7_TRACE(a, b) m7_trace(a, b)
+extern uint32_t m7_oob, m7_rep[4];
+#define M7_OOB() (m7_oob += 1)
+void m7_var(const char*);
+#define M7_VAR() m7_var(__func__)
+#define M7_REP() (m7_rep[PPU.Mode7Repeat & 3] += (Right > Left) ? Right - Left : 0)
+#else
+#define M7_TRACE(a, b)
+#define M7_OOB()
+#define M7_REP()
+#define M7_VAR()
+#endif
 #define RENDER_BACKGROUND_MODE7(TYPE,FUNC) \
     uint32_t clip; \
     int32_t aa, cc; \
@@ -2007,6 +2024,7 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
        AA = l->MatrixA * xx; \
        CC = l->MatrixC * xx; \
 \
+       M7_REP(); \
        if (!PPU.Mode7Repeat) \
        { \
       int32_t x; \
@@ -2016,6 +2034,7 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
           int32_t Y = ((CC + DD) >> 8) & 0x3ff; \
           uint8_t *TileData = VRAM1 + (Memory.VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
           uint32_t b = TileData[((Y & 7) << 4) + ((X & 7) << 1)]; \
+          M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - Memory.VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
           GFX.Z1 = Mode7Depths [(b & GFX.Mode7PriorityMask) >> 7]; \
           if (GFX.Z1 > *d && (b & GFX.Mode7Mask) ) \
           { \
@@ -2036,6 +2055,7 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
           { \
          uint8_t *TileData = VRAM1 + (Memory.VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
          uint32_t b = TileData[((Y & 7) << 4) + ((X & 7) << 1)]; \
+         M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - Memory.VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
          GFX.Z1 = Mode7Depths [(b & GFX.Mode7PriorityMask) >> 7]; \
          if (GFX.Z1 > *d && (b & GFX.Mode7Mask) ) \
          { \
@@ -2045,6 +2065,7 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
           } \
           else \
           { \
+         M7_OOB(); \
          if (PPU.Mode7Repeat == 3) \
          { \
              uint32_t b; \
@@ -2066,31 +2087,37 @@ static void __not_in_flash_func(DrawBackground)(uint32_t BGMode, uint32_t bg, ui
 
 static void __not_in_flash_func(DrawBGMode7Background)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint8_t, (uint8_t) (b & GFX.Mode7Mask))
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint16_t, ScreenColors [b & GFX.Mode7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Add)(uint8_t * Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Add1_2)(uint8_t * Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_ADD1_2(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub)(uint8_t * Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub1_2)(uint8_t * Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB1_2(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
 }
 
@@ -2493,26 +2520,31 @@ static uint32_t __not_in_flash_func(Q_INTERPOLATE)(uint32_t A, uint32_t B, uint3
 
 static void __not_in_flash_func(DrawBGMode7Background16_i)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7_i(uint16_t, theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Add_i)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7_i(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? (COLOR_ADD(theColor, p[GFX.Delta])) : (COLOR_ADD(theColor, GFX.FixedColour))) : theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Add1_2_i)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7_i(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_ADD1_2(theColor, p[GFX.Delta]) : COLOR_ADD(theColor, GFX.FixedColour)) : theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub_i)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7_i(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB(theColor, p[GFX.Delta]) : COLOR_SUB(theColor, GFX.FixedColour)) : theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub1_2_i)(uint8_t* Screen, int32_t bg)
 {
+   M7_VAR();
    RENDER_BACKGROUND_MODE7_i(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB1_2(theColor, p[GFX.Delta]) : COLOR_SUB(theColor, GFX.FixedColour)) : theColor, (ScreenColors[b & GFX.Mode7Mask]));
 }
 

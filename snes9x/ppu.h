@@ -265,7 +265,12 @@ static INLINE void FLUSH_REDRAW(void)
    if (IPPU.PreviousLine != IPPU.CurrentLine)
    {
 #ifdef FLUSH_STATS
-      S9xFlushCount[S9xFlushReg & 0xff]++;
+      {
+         extern uint32_t S9xFlushLines[5];
+         uint32_t n = IPPU.CurrentLine - IPPU.PreviousLine;
+         S9xFlushLines[n < 4 ? 0 : n < 8 ? 1 : n < 16 ? 2 : n < 64 ? 3 : 4] += n;
+      }
+      S9xFlushCount[S9xFlushReg == 0x100 ? 0x100 : S9xFlushReg & 0xff]++;
       if ((S9xFlushReg & 0xff) == 0x22)
          S9xFlushCG[PPU.CGADD & 0xff]++;
 #endif
