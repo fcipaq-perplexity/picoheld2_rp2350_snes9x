@@ -49,6 +49,9 @@ typedef struct {
     int  (*context)(char* buf, int len);
     /* switch the machine off */
     void (*shutdown)(void);
+    /* true while the user asks to switch off (e.g. a button combination); the report
+     * loop polls it every 20 ms and calls shutdown when it stays true for 100 ms */
+    bool (*shutdown_requested)(void);
 } crash_hooks_t;
 
 /* Call once on core 0 (after stdio_init_all and the watchdog setup). */

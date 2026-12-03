@@ -186,6 +186,23 @@ void emu_panic(char* str)
 
 /* ---- crash reporter hooks (debug/crash.h) ---- */
 
+// set once picoengine has set up the button GPIOs (before that, the pins read as pressed)
+static volatile bool controls_ready = false;
+extern keymap_t keymap[NUM_BTNS];   // picoengine controls.cpp
+
+// A+B+X+Y held: switch off from the crash report. Reads the GPIOs directly (these four
+// are digital buttons); ctrl_button_state_update() would also read the ADC.
+static bool crash_shutdown_requested(void)
+{
+  static const int combo[] = { BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y };
+  if (!controls_ready)
+    return false;
+  for (int b : combo)
+    if (keymap[b].digital != 1 /* BTN_DIGITAL, controls.cpp */ || gpio_get(keymap[b].gpio_num) != keymap[b].pressed_state)
+      return false;
+  return true;
+}
+
 // Draw the crash report into the buffer that is currently scanned out. Must not block,
 // so no get_backbuffer() / page flip.
 static void crash_draw(const char* text)
@@ -200,7 +217,8 @@ static void crash_draw(const char* text)
   char line[cols + 1];
   int y = 4;
   const char* p = text;
-  while (*p && y < fb.height - 10) {
+  const int text_bottom = controls_ready ? fb.height - 22 : fb.height - 10;
+  while (*p && y < text_bottom) {
     int n = 0;
     while (p[n] && p[n] != '\n' && n < cols)
       n++;
@@ -213,6 +231,10 @@ static void crash_draw(const char* text)
     if (*p == '\n')
       p++;
   }
+
+  if (controls_ready)
+    font_write_string(4, fb.height - 13, rgb_col_888_565(255, 255, 0), (char*) "PRESS A+B+X+Y TO SHUTDOWN",
+                      (font_t*) picoheld_pixel_5x7_rosa, fb);
 }
 
 static int crash_context(char* buf, int len)
@@ -359,7 +381,7 @@ void setup(void) {
   stdio_init_all();
 
   // crash / hang reporter (USB + screen, keeps the power latched)
-  static const crash_hooks_t crash_hooks = { crash_draw, crash_context, crash_shutdown };
+  static const crash_hooks_t crash_hooks = { crash_draw, crash_context, crash_shutdown, crash_shutdown_requested };
   crash_init(&crash_hooks);
 
   // PSRAM
@@ -379,7 +401,9 @@ void setup(void) {
     .lcd_scale = 3,
   };
 
-  if (pe_init(pe_cfg) != PE_SUCCESS)
+  int pe_res = pe_init(pe_cfg);
+  controls_ready = true;  // pe_init sets up the buttons first (ctrl_init)
+  if (pe_res != PE_SUCCESS)
     emu_panic("picoengine error\n");
 
   sleep_ms(5);  // 750 us required. TODO: investigate why

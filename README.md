@@ -142,7 +142,7 @@ Both cost speed because of the PSRAM accesses, depending on the game a lot (Supe
 
 ## Crash reports
 
-The machine holds its own power on, so a reset (watchdog, lockup) used to switch it off silently. `debug/crash.c` catches HardFaults on both cores, hangs (watchdog about to expire), core 1 not responding and panics, keeps the power on and shows a report on the screen and over USB serial (every 2 s) with the registers, fault status and the emulated CPU program counters. Look up `pc`/`lr` with `arm-none-eabi-addr2line -f -e SNES.elf <address>` (use the ELF of the exact build). After 2 minutes the machine switches off. The watchdog (2 s) is fed once per displayed frame and, during SD card accesses (save states, SRAM, ROM loading), by the loops that wait for the card (`pico_fatfs/tf_card.c`); before that a slow card could trigger a false "hang" report in `spi_write_read_blocking`.
+The machine holds its own power on, so a reset (watchdog, lockup) used to switch it off silently. `debug/crash.c` catches HardFaults on both cores, hangs (watchdog about to expire), core 1 not responding and panics, keeps the power on and shows a report on the screen and over USB serial (every 2 s) with the registers, fault status and the emulated CPU program counters. Look up `pc`/`lr` with `arm-none-eabi-addr2line -f -e SNES.elf <address>` (use the ELF of the exact build). Holding A+B+X+Y (shown below the report) switches it off; otherwise it switches off after 2 minutes. The watchdog (2 s) is fed once per displayed frame and, during SD card accesses (save states, SRAM, ROM loading), by the loops that wait for the card (`pico_fatfs/tf_card.c`); before that a slow card could trigger a false "hang" report in `spi_write_read_blocking`.
 
 ## Directory structure
 

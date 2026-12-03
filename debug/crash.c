@@ -20,6 +20,8 @@
 #define HANG_MARGIN_MS          300      /* report when the watchdog has less than this left */
 #define CRASH_REPORT_PERIOD_MS  2000
 #define CRASH_SHUTDOWN_MS       120000
+#define SHUTDOWN_POLL_MS        20       /* shutdown_requested() polling */
+#define SHUTDOWN_HOLD_POLLS     5        /* ... must stay true this many polls (100 ms) */
 
 volatile crash_info_t crash_info;
 
@@ -186,7 +188,7 @@ static int format_report(char* buf, int len)
 void crash_report_loop(void)
 {
     static char text[1024];
-    uint32_t start, last = 0;
+    uint32_t start, last = 0, last_poll = 0, held = 0;
     bool first = true;
 
     /* keep the power on: no more watchdog resets */
@@ -212,6 +214,12 @@ void crash_report_loop(void)
         }
         if (now - start > CRASH_SHUTDOWN_MS && hooks.shutdown)
             hooks.shutdown();
+        if (hooks.shutdown && hooks.shutdown_requested && now - last_poll >= SHUTDOWN_POLL_MS) {
+            last_poll = now;
+            held = hooks.shutdown_requested() ? held + 1 : 0;
+            if (held >= SHUTDOWN_HOLD_POLLS)
+                hooks.shutdown();
+        }
         tight_loop_contents();
     }
 }
