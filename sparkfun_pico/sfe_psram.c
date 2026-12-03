@@ -164,6 +164,13 @@ static size_t __no_inline_not_in_flash_func(get_psram_size)(void)
 ///
 /// @note This function expects interrupts to be enabled on entry
 
+// When the read data is sampled, in half system clock cycles after the SCK edge (QMI RXDELAY).
+// The data arrives late (pads, board, PSRAM access time), which matters at high PSRAM clocks.
+// Measured on the Pico Held 2 at 300 MHz sys clock / 100 MHz PSRAM: 0-1 fail, 2 has errors,
+// 3-7 are error free; 5 is in the middle of the working range (see the README).
+// It is counted in system clock cycles: measure again when changing the sys clock.
+#define SFE_PSRAM_RXDELAY 5
+
 static void __no_inline_not_in_flash_func(set_psram_timing)(void)
 {
     // Get secs / cycle for the system clock - get before disabling interrupts.
@@ -193,7 +200,7 @@ static void __no_inline_not_in_flash_func(set_psram_timing)(void)
 
     qmi_hw->m[1].timing = QMI_M1_TIMING_PAGEBREAK_VALUE_1024 << QMI_M1_TIMING_PAGEBREAK_LSB | // Break between pages.
                           3 << QMI_M1_TIMING_SELECT_HOLD_LSB | // Delay releasing CS for 3 extra system cycles.
-                          1 << QMI_M1_TIMING_COOLDOWN_LSB | 1 << QMI_M1_TIMING_RXDELAY_LSB |
+                          1 << QMI_M1_TIMING_COOLDOWN_LSB | SFE_PSRAM_RXDELAY << QMI_M1_TIMING_RXDELAY_LSB |
                           maxSelect << QMI_M1_TIMING_MAX_SELECT_LSB | minDeselect << QMI_M1_TIMING_MIN_DESELECT_LSB |
                           clockDivider << QMI_M1_TIMING_CLKDIV_LSB;
 

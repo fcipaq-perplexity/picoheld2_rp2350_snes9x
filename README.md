@@ -78,6 +78,8 @@ Turning an option off gives the previous single core behaviour, which is useful 
 
 The RP2350 has 520 kB of SRAM (512 kB main + two 4 kB scratch banks), 16 MB flash and 8 MB PSRAM. **Flash and PSRAM are both behind the QSPI memory interface (QMI) and share one 16 kB XIP cache.** Every cache miss, for code in flash or data in PSRAM, stalls the core for roughly 100 cycles, and both cores compete for that cache. Most of the work below is about keeping hot code and data out of it.
 
+**PSRAM clock and RXDELAY**: the PSRAM runs at 100 MHz (300 MHz sys clock / 3; the divider is an integer, so the next steps down are 75 and 60 MHz). At that speed the read data comes back late (output pad, board, PSRAM access time, input pad), and the QMI has to sample it later: `RXDELAY` in `sfe_psram.c` (`SFE_PSRAM_RXDELAY`) delays the sampling point in half system clock cycles (1.67 ns at 300 MHz). With the old value 1, 100 MHz did not boot and 75 MHz gave random bit errors. Measured with a test that wrote and read back all 8 MB (uncached) for every value at 100 MHz: 0 and 1 fail completely, 2 has a few errors, 3-7 are error free. It is set to 5, the middle of the working range, for margin against temperature and supply voltage. Because the delay is counted in system clock cycles, measure again when the sys clock or the PSRAM clock changes (the test is in the git history: commit 388273c, `PSRAM_RXDELAY_TEST` in SNES.cpp).
+
 | What | Where | Notes |
 |---|---|---|
 | Hot code: CPU core loop, memory access, hot 65816/SPC700 opcodes, tile renderers, mixer | SRAM (`__not_in_flash_func`) | chosen from profiler output; ~60 kB (incl. initialized data) |

@@ -346,107 +346,6 @@ uint32_t micros() {
   return to_us_since_boot(get_absolute_time());
 }
 
-// ---------------------------------------------------------------------------------------------
-// PSRAM read timing test: sweeps QMI RXDELAY (when the read data is sampled, in half system
-// clock cycles) at the PSRAM clock below and counts read errors for each value. Enable the
-// define, build, start the app and open the USB serial port: the result table is printed every
-// 3 s (the machine switches off after 5 minutes). Pick the middle of the range without errors.
-// The test overwrites the whole PSRAM and does not start the emulator.
-//#define PSRAM_RXDELAY_TEST
-#ifdef PSRAM_RXDELAY_TEST
-#include "hardware/structs/qmi.h"
-#include "hardware/sync.h"
-
-#define PSRAM_TEST_FREQ_HZ   100000000   // PSRAM clock to test (becomes sys clock / integer divider)
-#define PSRAM_TEST_PASSES    3           // passes per RXDELAY value, each with another pattern
-#define PSRAM_TEST_DELAYS    8           // RXDELAY is 3 bits: 0..7
-
-// one pass: write a pseudo random pattern (mixed with the address) to the whole PSRAM through
-// the uncached window, so every read really goes to the chip, then read it back.
-// RXDELAY only affects reads; the writes are the same for every value.
-static uint32_t __no_inline_not_in_flash_func(psram_test_pass)(uint32_t rxdelay, uint32_t seed,
-                                                               uint32_t words, uint32_t* flipped)
-{
-  uint32_t irq = save_and_disable_interrupts();
-  qmi_hw->m[1].timing = (qmi_hw->m[1].timing & ~QMI_M1_TIMING_RXDELAY_BITS) |
-                        (rxdelay << QMI_M1_TIMING_RXDELAY_LSB);
-  restore_interrupts(irq);
-
-  volatile uint32_t* p = (volatile uint32_t*) 0x15000000;  // XIP, uncached, chip select 1 (PSRAM)
-  uint32_t x = seed, errors = 0, bits = 0;
-  for (uint32_t i = 0; i < words; i++) {
-    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-    p[i] = x ^ i;
-  }
-  x = seed;
-  for (uint32_t i = 0; i < words; i++) {
-    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-    uint32_t d = p[i] ^ x ^ i;
-    if (d) {
-      errors++;
-      bits |= d;
-    }
-  }
-  *flipped |= bits;
-  return errors;
-}
-
-static void psram_rxdelay_test(void)
-{
-  static uint32_t errors[PSRAM_TEST_DELAYS], flipped[PSRAM_TEST_DELAYS];
-  size_t size = sfe_setup_psram(PIN_PSRAM_CS, PSRAM_TEST_FREQ_HZ);
-  uint32_t sys_hz = clock_get_hz(clk_sys);
-  uint32_t clkdiv = (qmi_hw->m[1].timing & QMI_M1_TIMING_CLKDIV_BITS) >> QMI_M1_TIMING_CLKDIV_LSB;
-  uint32_t original = (qmi_hw->m[1].timing & QMI_M1_TIMING_RXDELAY_BITS) >> QMI_M1_TIMING_RXDELAY_LSB;
-  uint32_t words = size / 4;
-
-  sleep_ms(3000);  // time to open the serial port (progress only, the table is repeated)
-  printf("PSRAM RXDELAY test: %u kB, sys clock %lu MHz, CLKDIV %lu -> PSRAM clock %lu MHz\n",
-         (unsigned) (size / 1024), (unsigned long) (sys_hz / 1000000), (unsigned long) clkdiv,
-         (unsigned long) (clkdiv ? sys_hz / clkdiv / 1000000 : 0));
-
-  for (uint32_t d = 0; d < PSRAM_TEST_DELAYS && words; d++) {
-    for (uint32_t pass = 0; pass < PSRAM_TEST_PASSES; pass++)
-      errors[d] += psram_test_pass(d, 0x12345678u + pass * 0x9E3779B9u, words, &flipped[d]);
-    printf("  RXDELAY %lu: %lu errors\n", (unsigned long) d, (unsigned long) errors[d]);
-  }
-
-  // the longest run of values without errors; its middle has the most margin
-  int best_lo = -1, best_hi = -2;
-  for (int lo = 0; lo < PSRAM_TEST_DELAYS; lo++) {
-    int hi = lo;
-    while (hi < PSRAM_TEST_DELAYS && errors[hi] == 0 && words)
-      hi++;
-    if (hi - 1 - lo > best_hi - best_lo) {
-      best_lo = lo;
-      best_hi = hi - 1;
-    }
-  }
-
-  uint32_t start = millis();
-  while (millis() - start < 5 * 60 * 1000) {
-    printf("\n=== PSRAM RXDELAY test, PSRAM clock %lu MHz (sys %lu MHz / CLKDIV %lu), %lu passes over %u kB ===\n",
-           (unsigned long) (clkdiv ? sys_hz / clkdiv / 1000000 : 0), (unsigned long) (sys_hz / 1000000),
-           (unsigned long) clkdiv, (unsigned long) PSRAM_TEST_PASSES, (unsigned) (size / 1024));
-    if (!words)
-      printf("no PSRAM found\n");
-    for (uint32_t d = 0; d < PSRAM_TEST_DELAYS && words; d++)
-      printf("RXDELAY %lu: %10lu errors, flipped bits %08lx%s%s\n", (unsigned long) d,
-             (unsigned long) errors[d], (unsigned long) flipped[d],
-             d == original ? "   <- value in sfe_psram.c" : "",
-             d >= 2 * clkdiv ? "   (beyond one SCK period)" : "");
-    if (best_lo >= 0)
-      printf("no errors for RXDELAY %d..%d -> suggested: %d\n", best_lo, best_hi, (best_lo + best_hi) / 2);
-    else
-      printf("every value had errors: lower PSRAM_TEST_FREQ_HZ\n");
-    sleep_ms(3000);
-  }
-  pwr_shutdown();
-  while (1)
-    tight_loop_contents();
-}
-#endif  // PSRAM_RXDELAY_TEST
-
 void setup(void) {
   int ret;
 
@@ -463,12 +362,9 @@ void setup(void) {
   static const crash_hooks_t crash_hooks = { crash_draw, crash_context, crash_shutdown };
   crash_init(&crash_hooks);
 
-#ifdef PSRAM_RXDELAY_TEST
-  psram_rxdelay_test();  // does not return
-#endif
-
   // PSRAM
-  if (!sfe_pico_alloc_init(PIN_PSRAM_CS, 70000000))  //70  // Pimoroni can do 90 - why?
+  // 100 MHz = 300 MHz sys clock / 3; needs RXDELAY 5 (see sfe_psram.c and the README)
+  if (!sfe_pico_alloc_init(PIN_PSRAM_CS, 100000000))
     emu_panic("sfe error\n");
   printf("Trying to get some PSRAM\n");
   uint16_t* test = (uint16_t*) sfe_mem_malloc(1024);
