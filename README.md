@@ -89,7 +89,7 @@ The RP2350 has 520 kB of SRAM (512 kB main + two 4 kB scratch banks), 16 MB flas
 | `IPPU` / `SoundData` | SCRATCH_X / SCRATCH_Y | the rest of these banks are the two cores' 2 kB stacks |
 | ROM (up to 5 MB), WRAM above 8 kB, VRAM, SRAM, APU RAM, tile cache (512 kB), separate sub screen buffer, profiler histogram | PSRAM | |
 
-RAM is almost full (~99.95 % used, ~0.2 kB free plus the 2 kB minimum heap; nothing in the firmware calls `malloc` at run time). Note that `.bss` starts on a 4 kB boundary (the LCD driver's aligned lookup table comes first), so a little more `.data`/RAM code can cost up to 4 kB of padding at once. The linker prints the usage; keep an eye on it when adding RAM functions or buffers. Code placed in RAM that the profiler never samples should go back to flash (`tools/prof_report.py` lists it).
+RAM is almost full (~99.3 % used, ~3.5 kB free plus the 2 kB minimum heap; nothing in the firmware calls `malloc` at run time). Note that `.bss` starts on a 4 kB boundary (the LCD driver's aligned lookup table comes first), so a little more `.data`/RAM code can cost up to 4 kB of padding at once. The linker prints the usage; keep an eye on it when adding RAM functions or buffers. Code placed in RAM that the profiler never samples should go back to flash (`tools/prof_report.py` lists it).
 
 ### Cores
 
@@ -105,8 +105,6 @@ RAM is almost full (~99.95 % used, ~0.2 kB free plus the 2 kB minimum heap; noth
 Snes9x does not render line by line: `RenderLine` only records scroll / Mode 7 parameters per line, and `S9xUpdateScreen` draws all lines since the last call (a *batch*) whenever a PPU register changes that affects the picture, and at the end of the frame.
 
 **Backdrop colour per line** (`S9xBackdropLine` in ppu.h): many games draw sky or water gradients by rewriting palette colour 0 (the backdrop) every line or two, usually with HDMA. Each write used to end a batch - Maui Mallard had 120 batches per frame, which made the per-batch setup expensive and left nothing for core 1 to split. Colour 0 is only ever used as the backdrop (tile pixel value 0 is transparent), so a write to it now only records the colour for the lines drawn so far (`FLUSH_REDRAW_CGRAM`), and `S9xRenderLines` takes the backdrop colour line by line from that table. Writes to all other colours still end the batch. To see what ends batches in a game, use the `FLUSH_STATS` build of the PC harness (tools/host_render_test).
-
-**Mode 7 in RAM**: the Mode 7 renderers (`DrawBGMode7Background*`) are inlined into `RenderScreen`, which is in flash, so their RAM attribute was lost and the per-pixel loop ran from flash, competing for the XIP cache with the random VRAM reads. The colour math *add* variant, which games use most (Super Mario Kart: 14 of 16 calls per frame), is now `__noinline` and in RAM on both cores (~1.5 kB each). The others did not fit. The loop also keeps the per-pixel values (masks, depths, VRAM pointer) in locals: the depth buffer stores are `uint8_t` and may alias anything, so the compiler reloaded `GFX.*` for every pixel.
 
 `S9xUpdateScreen` (gfx.c) = setup (sprite tables `S9xSetupOBJ`, clip windows, register snapshot, sub screen buffer choice, direct colour maps) + `S9xRenderLines(starty, endy)`, which does everything else line by line: z-buffer clear, sub screen, main screen, colour math / backdrop.
 

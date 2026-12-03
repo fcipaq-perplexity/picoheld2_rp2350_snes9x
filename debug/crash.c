@@ -28,11 +28,8 @@ static int hang_alarm = -1;
 static uint32_t last_remaining_ms = 0xffffffff;
 static volatile bool core1_parked;
 
-/* fresh stack for the report loop: the crashed context's stack may be broken.
- * It also holds the report text (1 kB local in crash_report_loop), which saves a
- * separate static buffer; printf, USB and drawing need well below 1 kB more. */
-#define CRASH_STACK_BYTES 2560
-uint32_t crash_stack[CRASH_STACK_BYTES / 4] __attribute__((aligned(8), used));
+/* fresh stack for the report loop: the crashed context's stack may be broken */
+uint32_t crash_stack[512] __attribute__((aligned(8), used));
 
 void crash_report_entry(void);
 
@@ -152,13 +149,12 @@ void __not_in_flash_func(crash_park_core1)(void)
 void __attribute__((naked, noreturn)) crash_report_entry(void)
 {
     __asm volatile(
-        "ldr r0, =crash_stack + %c0 \n"
+        "ldr r0, =crash_stack + 2048 \n"
         "msr msp, r0     \n"
         "cpsie i         \n"
         "bl crash_report_loop \n"
         "b .             \n"
-        ".ltorg          \n"
-        :: "i" (CRASH_STACK_BYTES));
+        ".ltorg          \n");
 }
 
 static int format_report(char* buf, int len)
@@ -189,7 +185,7 @@ static int format_report(char* buf, int len)
 
 void crash_report_loop(void)
 {
-    char text[1024];   /* on crash_stack, see there */
+    static char text[1024];
     uint32_t start, last = 0;
     bool first = true;
 
