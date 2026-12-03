@@ -10,6 +10,7 @@
 #include "gfx.h"
 #include "display.h"
 #include "cpuexec.h"
+#include "save.h"
 #include "ppu.h"
 #if RENDER_ON_CORE1
 #include <pthread.h>
@@ -62,11 +63,40 @@ static int check_guard(uint8_t* p, size_t n, const char* name)
    return bad;
 }
 
+#ifdef FLUSH_STATS
+uint32_t S9xFlushReg, S9xFlushCount[0x101], S9xFlushCG[256];
+#endif
+
+/* LOADSTATE=file: load a save state written by emumgr (same layout as on the device:
+ * build this harness with -m32, the structs then match the RP2350/ESP32-P4 ones) */
+static bool load_state_file(const char* name)
+{
+   FILE* f = fopen(name, "rb");
+   if (!f) return false;
+   size_t n = 0;
+   S9xReset();
+   n += fread(&CPU, sizeof(CPU), 1, f); n += fread(&ICPU, sizeof(ICPU), 1, f);
+   n += fread(&PPU, sizeof(PPU), 1, f); n += fread(&DMA, sizeof(DMA), 1, f);
+   n += fread(Memory.VRAM, VRAM_SIZE, 1, f); n += fread(Memory.RAM, RAM_SIZE, 1, f);
+   S9xLowRAMSyncFromRAM();
+   n += fread(Memory.SRAM, SRAM_SIZE, 1, f); n += fread(Memory.FillRAM, FILLRAM_SIZE, 1, f);
+   n += fread(&APU, sizeof(APU), 1, f);
+   uint8_t* apu_ram = IAPU.RAM;
+   n += fread(&IAPU, sizeof(IAPU), 1, f);
+   S9xRelocateAPUPointers(apu_ram);
+   n += fread(IAPU.RAM, 0x10000, 1, f); n += fread(&SoundData, sizeof(SoundData), 1, f);
+   long rest = ftell(f); fseek(f, 0, SEEK_END); rest = ftell(f) - rest;
+   fclose(f);
+   S9xLoadState();
+   printf("loaded state %s: %zu/12 parts, %ld bytes left over\n", name, n, rest);
+   return n == 12 && rest == 0;
+}
+
 /* SAVESTATE_AT=n: after frame n, save the state to memory exactly like emumgr's
  * save_state_handler, reset, and load it again like load_state_handler. With
  * FOREIGN=1 the pointers in the saved state are moved by a fake offset first, as if
  * the state came from another platform (save states store raw addresses). */
-#include "save.h"
+
 static uint8_t* ss_buf;
 static size_t ss_len;
 static void ss_put(const void* p, size_t n) { memcpy(ss_buf + ss_len, p, n); ss_len += n; }
@@ -168,6 +198,7 @@ int main(int argc, char** argv)
    S9xReset();
    if (!LoadROM(NULL)) { printf("LoadROM failed\n"); return 1; }
    S9xSetPlaybackRate(Settings.SoundPlaybackRate);
+   if (getenv("LOADSTATE") && !load_state_file(getenv("LOADSTATE"))) { printf("LOADSTATE failed\n"); return 1; }
 
 #if RENDER_ON_CORE1
 #ifdef RENDER_SPLIT_TEST
@@ -228,6 +259,19 @@ int main(int argc, char** argv)
           S9xRenderSplitStats.single, S9xRenderSplitStats.taken_back, S9xRenderSplitStats.share, S9xRenderSplitStats.min_us);
 #endif
    fclose(out);
+#ifdef FLUSH_STATS
+   {
+      uint32_t total = 0;
+      for (int i = 0; i < 0x100; i++) total += S9xFlushCount[i];
+      printf("render batches started by register writes: %u (%.1f per frame)\n", total, (double) total / frames);
+      for (int i = 0; i < 0x100; i++)
+         if (S9xFlushCount[i])
+            printf("  $21%02x: %8u  %5.1f per frame\n", i, S9xFlushCount[i], (double) S9xFlushCount[i] / frames);
+      for (int i = 0; i < 0x100; i++)
+         if (S9xFlushCG[i])
+            printf("  palette colour %3d: %5.1f per frame\n", i, (double) S9xFlushCG[i] / frames);
+   }
+#endif
    printf("frames %d modes 0x%x violations %d sound %016llx\n", frames, modes, violations, (unsigned long long) snd_hash);
    return violations ? 3 : 0;
 }

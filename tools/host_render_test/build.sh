@@ -10,8 +10,8 @@ FILES="apu.c clip.c dma.c getset.c obc1.c spc700.c cpu.c dsp1.c gfx.c ppu.c srtc
 OBJS=""
 mkdir -p obj_$2
 for f in $FILES; do
-  gcc -O2 -g -w -fno-strict-aliasing -include stub/host_stub.h -Istub -I$SRC $3 -c $SRC/$f -o obj_$2/$f.o || exit 1
+  gcc $CFLAGS_EXTRA -O2 -g -w -fno-strict-aliasing -include stub/host_stub.h -Istub -I$SRC $3 -c $SRC/$f -o obj_$2/$f.o || exit 1
   OBJS="$OBJS obj_$2/$f.o"
 done
-gcc -O2 -g -w -include stub/host_stub.h -Istub -I$SRC $3 -c harness.c -o obj_$2/harness.o || exit 1
-gcc -o $2 $OBJS obj_$2/harness.o -lm -lpthread
+gcc $CFLAGS_EXTRA -O2 -g -w -include stub/host_stub.h -Istub -I$SRC $3 -c harness.c -o obj_$2/harness.o || exit 1
+gcc $CFLAGS_EXTRA -o $2 $OBJS obj_$2/harness.o -lm -lpthread

@@ -256,10 +256,21 @@ extern SnesModel M2SNES;
 void JustifierButtons(uint32_t*);
 bool JustifierOffscreen(void);
 
+#ifdef FLUSH_STATS   /* host test only: which register write starts a new render batch */
+extern uint32_t S9xFlushReg, S9xFlushCount[0x101], S9xFlushCG[256];
+#endif
+
 static INLINE void FLUSH_REDRAW(void)
 {
    if (IPPU.PreviousLine != IPPU.CurrentLine)
+   {
+#ifdef FLUSH_STATS
+      S9xFlushCount[S9xFlushReg & 0xff]++;
+      if ((S9xFlushReg & 0xff) == 0x22)
+         S9xFlushCG[PPU.CGADD & 0xff]++;
+#endif
       S9xUpdateScreen();
+   }
 }
 
 static INLINE void REGISTER_2104(uint8_t byte)
@@ -429,13 +440,40 @@ static INLINE void REGISTER_2119_linear(uint8_t Byte)
       PPU.VMA.Address += PPU.VMA.Increment;
 }
 
+/* Pico Held 2: backdrop colour (palette colour 0) per line. Games draw colour gradients
+ * by rewriting colour 0 every line or two (e.g. Maui Mallard: 120 times per frame);
+ * snes9x used to start a new render batch for each write. Colour 0 is only used for the
+ * backdrop (tile pixel value 0 is transparent), so the renderer takes it per line from
+ * this table instead: S9xBackdropLine[y] = IPPU.ScreenColors[0] valid for line y,
+ * filled up to S9xBackdropFrom (exclusive). */
+extern uint16_t S9xBackdropLine[256];
+extern uint32_t S9xBackdropFrom;
+
+static INLINE void S9xBackdropRecord(uint32_t upto)
+{
+   uint16_t c = IPPU.ScreenColors [0];
+   if (upto > 256)
+      upto = 256;
+   while (S9xBackdropFrom < upto)
+      S9xBackdropLine[S9xBackdropFrom++] = c;
+}
+
+/* before changing palette colour C: colour 0 only needs the lines so far recorded */
+static INLINE void FLUSH_REDRAW_CGRAM(uint8_t C)
+{
+   if (C == 0)
+      S9xBackdropRecord(IPPU.CurrentLine);
+   else
+      FLUSH_REDRAW();
+}
+
 static INLINE void REGISTER_2122(uint8_t Byte)
 {
    if (PPU.CGFLIP)
    {
       if ((Byte & 0x7f) != (PPU.CGDATA[PPU.CGADD] >> 8))
       {
-         FLUSH_REDRAW();
+         FLUSH_REDRAW_CGRAM(PPU.CGADD);
          PPU.CGDATA[PPU.CGADD] &= 0x00FF;
          PPU.CGDATA[PPU.CGADD] |= (Byte & 0x7f) << 8;
          IPPU.ColorsChanged = true;
@@ -447,7 +485,7 @@ static INLINE void REGISTER_2122(uint8_t Byte)
    }
    else if (Byte != (uint8_t)(PPU.CGDATA[PPU.CGADD] & 0xff))
    {
-      FLUSH_REDRAW();
+      FLUSH_REDRAW_CGRAM(PPU.CGADD);
       PPU.CGDATA[PPU.CGADD] &= 0x7F00;
       PPU.CGDATA[PPU.CGADD] |= Byte;
       IPPU.ColorsChanged = true;

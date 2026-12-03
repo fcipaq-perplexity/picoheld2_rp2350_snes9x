@@ -49,7 +49,12 @@ void S9xDoDMA(uint8_t Channel)
       case 0x18:
       case 0x19:
          if (IPPU.RenderThisFrame)
+         {
+#ifdef FLUSH_STATS
+            S9xFlushReg = 0x2118;   /* VRAM DMA */
+#endif
             FLUSH_REDRAW();
+         }
          break;
    }
 

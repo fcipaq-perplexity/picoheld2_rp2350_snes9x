@@ -302,6 +302,7 @@ void S9xStartScreenRefresh(void)
    if (IPPU.RenderThisFrame)
    {
       IPPU.PreviousLine = IPPU.CurrentLine = 0;
+      S9xBackdropFrom = 0;
 
       /* Pico Held 2: always render 256 (240 visible) x ScreenHeight. Hi-res modes
        * 5/6 are drawn at half width (see S9xUpdateScreen), interlace is ignored. */
@@ -2683,6 +2684,9 @@ void __not_in_flash_func(S9xUpdateScreen)(void)
    starty = GFX.StartY;
    endy   = GFX.EndY;
 
+   /* backdrop colour of the lines up to here (see S9xBackdropLine in ppu.h) */
+   S9xBackdropRecord(endy + 1);
+
    /* Pico Held 2: no double width / double height output (hi-res is drawn at
     * half width, interlace is ignored), so x2 stays 1 */
 
@@ -2849,6 +2853,7 @@ void __not_in_flash_func(S9xRenderLines)(uint32_t starty, uint32_t endy)
          for (y = starty; y <= endy; y++)
          {
             uint32_t b;
+            back = S9xBackdropLine [y];
             if (!(Count = pClip->Count [5]))
             {
                Left = SNES_VIS_LEFT * x2;
@@ -3033,6 +3038,7 @@ void __not_in_flash_func(S9xRenderLines)(uint32_t starty, uint32_t endy)
             for (y = starty; y <= endy; y++)
             {
                uint32_t b;
+               back = S9xBackdropLine [y] * 0x10001u;
                for (b = 0; b < pClip->Count [5]; b++)
                {
                   uint32_t Left = pClip->Left [b][5] * x2;
@@ -3066,6 +3072,7 @@ void __not_in_flash_func(S9xRenderLines)(uint32_t starty, uint32_t endy)
             for (y = starty; y <= endy; y++)
             {
                uint16_t* p = (uint16_t*)(GFX.Screen + y * GFX.Pitch2) + SNES_VIS_LEFT * x2;
+               back = S9xBackdropLine [y] * 0x10001u;
                uint8_t* d = GFX.ZBuffer + y * GFX.ZPitch + SNES_VIS_LEFT * x2;
                uint8_t* e = d + SNES_VIS_WIDTH * x2;
 
@@ -3097,6 +3104,8 @@ void __not_in_flash_func(S9xRenderLines)(uint32_t starty, uint32_t endy)
          {
             uint32_t c;
             uint32_t* p = (uint32_t*)((uint16_t*)(GFX.Screen + y * GFX.Pitch2) + SNES_VIS_LEFT);
+            if (!PPU.ForcedBlanking)
+               back = S9xBackdropLine [y] * 0x10001u;
             uint32_t* q = (uint32_t*)((uint16_t*) p + SNES_VIS_WIDTH);
 
             while (p < q)
@@ -3125,6 +3134,8 @@ void __not_in_flash_func(S9xRenderLines)(uint32_t starty, uint32_t endy)
          {
             uint32_t* p = (uint32_t*)((uint16_t*)(GFX.Screen + y * GFX.Pitch2) + SNES_VIS_LEFT);
             uint32_t* q = (uint32_t*)((uint16_t*) p + SNES_VIS_WIDTH);
+            if (!PPU.ForcedBlanking)
+               back = S9xBackdropLine [y] * 0x10001u;
             while (p < q)
                *p++ = back;
          }

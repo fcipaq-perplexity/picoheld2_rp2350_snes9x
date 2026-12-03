@@ -99,8 +99,14 @@ void S9xFixColourBrightness()
 /* S9xSetPPU()                                                                */
 /* This function sets a PPU Register to a specific byte                       */
 /******************************************************************************/
+uint16_t S9xBackdropLine[256];
+uint32_t S9xBackdropFrom;
+
 void __not_in_flash_func(S9xSetPPU)(uint8_t Byte, uint16_t Address)
 {
+#ifdef FLUSH_STATS
+   S9xFlushReg = Address;
+#endif
    if (Address <= 0x2183)
    {
       switch (Address)

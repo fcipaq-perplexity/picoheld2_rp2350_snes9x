@@ -43,6 +43,17 @@ SAVESTATE_AT=400 ./h_new game.sfc 900 a.bin; SAVESTATE_AT=400 FOREIGN=1 ./h_new 
 (Against a run without save/load, the first frame after loading differs and the sound
 drifts slightly: some state, e.g. the echo buffer, is not part of a save state.)
 
+Loading a save state from the device: `LOADSTATE=file` (after the ROM is loaded). Save
+states hold the raw 32 bit structs, so build the harness as a 32 bit program (needs
+`gcc-multilib`; the layout is then identical to the RP2350/ESP32-P4 one):
+```
+CFLAGS_EXTRA=-m32 ./build.sh $PWD/../../snes9x h_32 "-DNEW -DFLUSH_STATS"
+LOADSTATE=MYGAME1 ./h_32 game.smc 300 out.bin
+```
+`-DFLUSH_STATS` prints which register writes end render batches (per frame), and for
+palette writes which colours - many batches per frame make rendering slow and prevent
+the two core split (batches below 16 lines are not split).
+
 Test ROMs are not included. The PPU demos from github.com/PeterLemon/SNES (BG maps,
 HDMA, windows, mosaic, Mode 7, hi-res, interlace) were used: all lo-res ROMs render
 identically to the reference; hi-res (drawn at half width) and interlace (one field)
