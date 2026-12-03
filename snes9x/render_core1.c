@@ -96,6 +96,7 @@ void DrawClippedTile16(uint32_t Tile, int32_t Offset, uint32_t StartPixel, uint3
 void WRITE_4PIXELS16(int32_t Offset, uint8_t* Pixels, uint16_t* ScreenColors) C1_RAM(WRITE_4PIXELS16);
 void WRITE_4PIXELS16_FLIPPED(int32_t Offset, uint8_t* Pixels, uint16_t* ScreenColors) C1_RAM(WRITE_4PIXELS16_FLIPPED);
 static uint8_t ConvertTile(uint8_t* pCache, uint32_t TileAddr) C1_RAM(ConvertTile);
+static void DrawBGMode7Background16Add(uint8_t* Screen, int32_t bg) C1_RAM(DrawBGMode7Background16Add);
 
 #include "gfx.c"
 #include "tile.c"

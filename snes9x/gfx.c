@@ -1948,9 +1948,18 @@ void m7_var(const char*);
     uint32_t Line; \
     uint8_t* Depth; \
     SLineMatrixData* l; \
-    (void)ScreenColors; \
+    /* per pixel values in locals: the uint8_t stores to the depth buffer may alias \
+     * anything, so the compiler would reload GFX.* and Memory.VRAM for every pixel */ \
+    uint8_t* const m7VRAM = Memory.VRAM; \
+    const uint32_t m7Mask = GFX.Mode7Mask; \
+    const uint32_t m7PrioMask = GFX.Mode7PriorityMask; \
+    const uint8_t m7Depth0 = Mode7Depths[0], m7Depth1 = Mode7Depths[1]; \
+    const int32_t m7Delta = GFX.Delta; \
+    const ptrdiff_t m7DepthDelta = GFX.DepthDelta; \
+    const uint32_t m7Fixed = GFX.FixedColour; \
+    (void)ScreenColors; (void)m7Delta; (void)m7DepthDelta; (void)m7Fixed; \
 \
-    VRAM1 = Memory.VRAM + 1; \
+    VRAM1 = m7VRAM + 1; \
     if (GFX.r2130 & 1) \
     { \
     if (IPPU.DirectColourMapsNeedRebuild) \
@@ -2032,14 +2041,14 @@ void m7_var(const char*);
       { \
           int32_t X = ((AA + BB) >> 8) & 0x3ff; \
           int32_t Y = ((CC + DD) >> 8) & 0x3ff; \
-          uint8_t *TileData = VRAM1 + (Memory.VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
+          uint8_t *TileData = VRAM1 + (m7VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
           uint32_t b = TileData[((Y & 7) << 4) + ((X & 7) << 1)]; \
-          M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - Memory.VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
-          GFX.Z1 = Mode7Depths [(b & GFX.Mode7PriorityMask) >> 7]; \
-          if (GFX.Z1 > *d && (b & GFX.Mode7Mask) ) \
+          M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - m7VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
+          uint8_t z = ((b & m7PrioMask) >> 7) ? m7Depth1 : m7Depth0; \
+          if (z > *d && (b & m7Mask) ) \
           { \
          *p = (FUNC); \
-         *d = GFX.Z1; \
+         *d = z; \
           } \
       } \
        } \
@@ -2053,14 +2062,14 @@ void m7_var(const char*);
 \
           if (((X | Y) & ~0x3ff) == 0) \
           { \
-         uint8_t *TileData = VRAM1 + (Memory.VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
+         uint8_t *TileData = VRAM1 + (m7VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7); \
          uint32_t b = TileData[((Y & 7) << 4) + ((X & 7) << 1)]; \
-         M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - Memory.VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
-         GFX.Z1 = Mode7Depths [(b & GFX.Mode7PriorityMask) >> 7]; \
-         if (GFX.Z1 > *d && (b & GFX.Mode7Mask) ) \
+         M7_TRACE(((Y & ~7) << 5) + ((X >> 2) & ~1), (uint32_t) (TileData - m7VRAM) + ((Y & 7) << 4) + ((X & 7) << 1)); \
+         uint8_t z = ((b & m7PrioMask) >> 7) ? m7Depth1 : m7Depth0; \
+         if (z > *d && (b & m7Mask) ) \
          { \
              *p = (FUNC); \
-             *d = GFX.Z1; \
+             *d = z; \
          } \
           } \
           else \
@@ -2072,11 +2081,11 @@ void m7_var(const char*);
              X = (x + HOffset) & 7; \
              Y = (yy + CentreY) & 7; \
              b = VRAM1[((Y & 7) << 4) + ((X & 7) << 1)]; \
-             GFX.Z1 = Mode7Depths [(b & GFX.Mode7PriorityMask) >> 7]; \
-             if (GFX.Z1 > *d && (b & GFX.Mode7Mask) ) \
+             uint8_t z = ((b & m7PrioMask) >> 7) ? m7Depth1 : m7Depth0; \
+             if (z > *d && (b & m7Mask) ) \
              { \
             *p = (FUNC); \
-            *d = GFX.Z1; \
+            *d = z; \
              } \
          } \
           } \
@@ -2085,40 +2094,44 @@ void m7_var(const char*);
    } \
     }
 
+/* The Mode 7 renderers are inlined into RenderScreen, which is in flash, so their
+ * RAM attribute is lost. The variant that games use most (colour math add, e.g.
+ * Super Mario Kart) is kept as a function so that it really runs from RAM. More do
+ * not fit: about 1 kB each, and core 1 has its own copy (see render_core1.c). */
 static void __not_in_flash_func(DrawBGMode7Background)(uint8_t* Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint8_t, (uint8_t) (b & GFX.Mode7Mask))
+   RENDER_BACKGROUND_MODE7(uint8_t, (uint8_t) (b & m7Mask))
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16)(uint8_t* Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint16_t, ScreenColors [b & GFX.Mode7Mask]);
+   RENDER_BACKGROUND_MODE7(uint16_t, ScreenColors [b & m7Mask]);
 }
 
-static void __not_in_flash_func(DrawBGMode7Background16Add)(uint8_t * Screen, int32_t bg)
+static void __noinline __not_in_flash_func(DrawBGMode7Background16Add)(uint8_t * Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
+   RENDER_BACKGROUND_MODE7(uint16_t, *(d + m7DepthDelta) ? (*(d + m7DepthDelta) != 1 ? COLOR_ADD(ScreenColors[b & m7Mask], p[m7Delta]) : COLOR_ADD(ScreenColors[b & m7Mask], m7Fixed)) : ScreenColors[b & m7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Add1_2)(uint8_t * Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_ADD1_2(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_ADD(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
+   RENDER_BACKGROUND_MODE7(uint16_t, *(d + m7DepthDelta) ? (*(d + m7DepthDelta) != 1 ? COLOR_ADD1_2(ScreenColors[b & m7Mask], p[m7Delta]) : COLOR_ADD(ScreenColors[b & m7Mask], m7Fixed)) : ScreenColors[b & m7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub)(uint8_t * Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
+   RENDER_BACKGROUND_MODE7(uint16_t, *(d + m7DepthDelta) ? (*(d + m7DepthDelta) != 1 ? COLOR_SUB(ScreenColors[b & m7Mask], p[m7Delta]) : COLOR_SUB(ScreenColors[b & m7Mask], m7Fixed)) : ScreenColors[b & m7Mask]);
 }
 
 static void __not_in_flash_func(DrawBGMode7Background16Sub1_2)(uint8_t * Screen, int32_t bg)
 {
    M7_VAR();
-   RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB1_2(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
+   RENDER_BACKGROUND_MODE7(uint16_t, *(d + m7DepthDelta) ? (*(d + m7DepthDelta) != 1 ? COLOR_SUB1_2(ScreenColors[b & m7Mask], p[m7Delta]) : COLOR_SUB(ScreenColors[b & m7Mask], m7Fixed)) : ScreenColors[b & m7Mask]);
 }
 
 #define RENDER_BACKGROUND_MODE7_i(TYPE,FUNC,COLORFUNC) \

@@ -4,6 +4,19 @@
 #include "diskio.h"
 
 #include "pico/stdlib.h"
+#include "hardware/watchdog.h"
+#include "hardware/structs/watchdog.h"
+
+/* The application feeds its 2 s watchdog once per displayed frame, which does not
+ * happen during SD card accesses (save states, SRAM, ROM loading). A card may stay
+ * busy for a long time (wear levelling), so the loops that wait for the card feed
+ * the watchdog. They have their own timeouts, so a dead card still ends with an
+ * error instead of a hang. */
+static inline void _feed_watchdog(void)
+{
+    if (watchdog_hw->ctrl & WATCHDOG_CTRL_ENABLE_BITS)
+        watchdog_update();
+}
 
 /*--------------------------------------------------------------------------
    SPI and Pin selection
@@ -235,6 +248,7 @@ int wait_ready (    /* 1:Ready, 0:Timeout */
     do {
         d = xchg_spi(0xFF);
         /* This loop takes a time. Insert rot_rdq() here for multitask envilonment. */
+        _feed_watchdog();
     } while (d != 0xFF && _millis() < t + wt);  /* Wait for card goes ready or timeout */
 
     return (d == 0xFF) ? 1 : 0;
@@ -289,6 +303,7 @@ int rcvr_datablock (    /* 1:OK, 0:Error */
     do {                            /* Wait for DataStart token in timeout of 200ms */
         token = xchg_spi(0xFF);
         /* This loop will take a time. Insert rot_rdq() here for multitask envilonment. */
+        _feed_watchdog();
     } while (token == 0xFF && _millis() < t + timeout);
     if(token != 0xFE) return 0;     /* Function fails if invalid DataStart token or timeout */
 
