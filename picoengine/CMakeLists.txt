@@ -1,18 +1,6 @@
-# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
-if(WIN32)
-    set(USERHOME $ENV{USERPROFILE})
-else()
-    set(USERHOME $ENV{HOME})
-endif()
-set(sdkVersion 2.1.1)
-set(toolchainVersion 14_2_Rel1)
-set(picotoolVersion 2.1.1)
-set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
-if (EXISTS ${picoVscode})
-    include(${picoVscode})
-endif()
-# ====================================================================================
-set(PICO_BOARD pimoroni_pga2350 CACHE STRING "Board type")
+# picoengine is a library added with add_subdirectory() from the application. The SDK
+# version, toolchain and board come from the application's CMakeLists.txt; a second
+# VS Code extension block here would load its own (older) SDK tools for picoengine.
 
 set(HEADERS ${CMAKE_CURRENT_LIST_DIR}/src/pplib.h)
 
