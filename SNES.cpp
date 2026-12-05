@@ -46,6 +46,7 @@ extern "C" {
 #include "emumgr_hal.h"
 #include "profiler/snes_prof.h"
 #include "debug/crash.h"
+#include "debug/romcheck.h"
 
 extern "C" {
 #include "snes9x/snes9x.h"
@@ -239,9 +240,13 @@ static void crash_draw(const char* text)
 
 static int crash_context(char* buf, int len)
 {
-  return snprintf(buf, len, "65816 PB:PC %02x:%04x  SPC700 PC %04x  V-line %d\n",
+  romcheck_stats_t rs;
+  romcheck_get_stats(&rs);
+  return snprintf(buf, len, "65816 PB:PC %02x:%04x  SPC700 PC %04x  V-line %d\n"
+                  "ROM check: %lu passes, %lu read errors, %lu changed\n",
                   (unsigned) ICPU.Registers.PB, (unsigned) (CPU.PC - CPU.PCBase) & 0xffff,
-                  (unsigned) (IAPU.PC - IAPU.RAM) & 0xffff, (int) CPU.V_Counter);
+                  (unsigned) (IAPU.PC - IAPU.RAM) & 0xffff, (int) CPU.V_Counter,
+                  (unsigned long) rs.passes, (unsigned long) rs.read_errors, (unsigned long) rs.changed);
 }
 
 // Work area for the boot ROM when going back to the launcher (app_support/ph2_chain.c).
@@ -492,6 +497,10 @@ int main(void)
   S9xAPUCore1Resume();
 #endif
 
+    // ROM integrity check (debug/romcheck.h): 16 kB per frame in the background
+    if (!romcheck_start(Memory.ROM, Memory.CalculatedSize))
+      printf("romcheck: start failed\n");
+
     while (1) {
       ctrl_button_state_update();
 
@@ -504,10 +513,12 @@ int main(void)
 
       if (ctrl_is_pressed(BUTTON_SW)) {
         prof_pause();
+        romcheck_stop();
 #if APU_ON_CORE1
         S9xAPUCore1Pause();   // the menu loads/saves states and resets the emulator
 #endif
         emumgr_menu(fb_back);
+        romcheck_start(Memory.ROM, Memory.CalculatedSize);   // the menu may have loaded another ROM
 #if APU_ON_CORE1
         S9xAPUCore1Resume();
 #endif
@@ -540,6 +551,7 @@ int main(void)
 
       prof_frame(IPPU.RenderThisFrame);
       S9xMainLoop();
+      romcheck_step();
 
 #ifdef AUDIO_ENABLE
       mutex_exit(&audio_generate);
@@ -559,6 +571,19 @@ int main(void)
         if (r > 255) r = 255;
         if (g > 255) g = 255;
         font_write_string(5, 5, rgb_col_888_565(r, g, 0), debug_print, (font_t*) picoheld_pixel_14_numbers, fb_back);
+      }
+      {
+        // ROM check status below the FPS counter; always shown once an error was found
+        romcheck_stats_t rs;
+        romcheck_get_stats(&rs);
+        bool rc_bad = rs.read_errors || rs.changed;
+        if (emulator_state.show_fps || rc_bad) {
+          char rc_text[32];
+          romcheck_status(rc_text, sizeof(rc_text));
+          font_write_string(6, 23, 0x0, rc_text, (font_t*) picoheld_pixel_5x7_rosa, fb_back);
+          font_write_string(5, 22, rc_bad ? rgb_col_888_565(255, 0, 0) : rgb_col_888_565(0, 255, 0), rc_text,
+                            (font_t*) picoheld_pixel_5x7_rosa, fb_back);
+        }
       }
       draw_battery(211, 5, pwr_get_bat_level(4), fb_back);  // x - 8: 240 pixel wide frame buffer
     }

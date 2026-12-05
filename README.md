@@ -144,6 +144,10 @@ Both cost speed because of the PSRAM accesses, depending on the game a lot (Supe
 
 The machine holds its own power on, so a reset (watchdog, lockup) used to switch it off silently. `debug/crash.c` catches HardFaults on both cores, hangs (watchdog about to expire), core 1 not responding and panics, keeps the power on and shows a report on the screen and over USB serial (every 2 s) with the registers, fault status and the emulated CPU program counters. Look up `pc`/`lr` with `arm-none-eabi-addr2line -f -e SNES.elf <address>` (use the ELF of the exact build). Holding A+B+X+Y (shown below the report) switches it off; otherwise it switches off after 2 minutes. The watchdog (2 s) is fed once per displayed frame and, during SD card accesses (save states, SRAM, ROM loading), by the loops that wait for the card (`pico_fatfs/tf_card.c`); before that a slow card could trigger a false "hang" report in `spi_write_read_blocking`.
 
+## ROM integrity check
+
+`debug/romcheck.c` checks the loaded ROM continuously, to find PSRAM read errors (a single wrong bit can break a game in odd ways, e.g. a wrong HDMA table address) or a corrupted ROM copy. The first pass after loading (and after every visit to the menu) records a CRC32 per 64 kB block, then every 30 s a pass compares against it. It reads 16 kB per frame by DMA through the uncached XIP alias (the DMA sniffer computes the CRC, the XIP cache is not touched), so a 4 MB ROM takes about 5 s per pass. On a mismatch the block is read twice more: if a re-read matches, it was a **read** error (R), if both re-reads agree on new contents the ROM copy **changed** (C). The status is shown below the FPS counter ("ROM OK n", n = passes; "ROM R1 C0 n" in red - always shown once there was an error), printed over USB serial with the block address, and included in crash reports. The counters run from power on.
+
 ## Directory structure
 
 The subdirectories are as follows:
@@ -164,7 +168,7 @@ Well... Snes9x :)
 On-device PC sampling profiler (see Profiling)
 
 ### debug
-Crash / hang reporter (see Crash reports)
+Crash / hang reporter (see Crash reports) and the ROM integrity check (see ROM integrity check)
 
 ### tools
 `prof_report.py` (profiler report) and `host_render_test` (PC test of the renderer)
