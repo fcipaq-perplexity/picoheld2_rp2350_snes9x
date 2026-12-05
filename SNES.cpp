@@ -428,9 +428,43 @@ void setup(void) {
 
 }
 
+// The previous run ended in a reset that the crash handler did not see (see crash.h):
+// show what was recorded until START is pressed (A+B+X+Y switches off, as on the
+// crash screen; after 2 minutes it continues on its own).
+static void show_previous_reset(void)
+{
+  char text[640];
+  int n = crash_previous_reset(text, sizeof(text) - 64);
+  if (!n)
+    return;
+  snprintf(text + n, sizeof(text) - n, "\nPRESS START TO CONTINUE\n");
+
+  crash_draw(text);
+  lcd_backlight_set(20);
+  uint32_t start = millis(), last = 0, held = 0;
+  bool first = true;
+  while (millis() - start < 120000) {
+    if (first || millis() - last >= 2000) {   // USB serial needs a moment after start-up
+      last = millis();
+      first = false;
+      printf("\n%sLook up pc/lr with: arm-none-eabi-addr2line -f -e SNES.elf <addr>\n", text);
+    }
+    if (gpio_get(keymap[BUTTON_ST].gpio_num) == keymap[BUTTON_ST].pressed_state)
+      break;
+    held = crash_shutdown_requested() ? held + 1 : 0;
+    if (held >= 5)
+      pwr_shutdown();
+    sleep_ms(20);
+  }
+  while (gpio_get(keymap[BUTTON_ST].gpio_num) == keymap[BUTTON_ST].pressed_state)
+    sleep_ms(10);
+  lcd_backlight_set(0);
+}
+
 int main(void)
 {
   setup();
+  show_previous_reset();
 
   Settings.CyclesPercentage = 100;
   Settings.H_Max = SNES_CYCLES_PER_SCANLINE;
@@ -459,6 +493,7 @@ int main(void)
       emu_panic("Graphics init failed!\n");
 
   em_request_pageflip();
+  crash_breadcrumb(CRASH_PHASE_MENU);
   emumgr_menu(fb_back);
 
   target_fps = TARGET_FPS;//Memory.ROMFramesPerSecond;
@@ -484,6 +519,12 @@ int main(void)
   // profiler (only active when built with -DSNES_PROFILE=ON)
   // SELECT + L + R dumps the profile over USB serial and starts a new one
   bool prof_combo_held = false;
+
+  // Test for the reset report (debug/crash.h): holding SELECT + START + L + R for 2 s
+  // hangs core 0 with interrupts off, which the crash handler cannot report. The
+  // watchdog resets the chip, the power must stay on, the launcher starts, and the
+  // next start of the emulator shows "the last session ended in a watchdog reset".
+  uint32_t hang_test_since = 0;
   if (!prof_init())
     printf("profiler init failed\n");
 
@@ -511,9 +552,23 @@ int main(void)
       prof_combo_held = prof_combo;
 #endif
 
+      if (ctrl_is_pressed(BUTTON_SEL) && ctrl_is_pressed(BUTTON_ST) && ctrl_is_pressed(BUTTON_L) && ctrl_is_pressed(BUTTON_R)) {
+        if (!hang_test_since)
+          hang_test_since = millis() | 1;
+        else if (millis() - hang_test_since > 2000) {
+          printf("hang test: core 0 stops with interrupts off\n");
+          sleep_ms(20);
+          __asm volatile("cpsid i");
+          while (1)
+            __asm volatile("nop");
+        }
+      } else
+        hang_test_since = 0;
+
       if (ctrl_is_pressed(BUTTON_SW)) {
         prof_pause();
         romcheck_stop();
+        crash_breadcrumb(CRASH_PHASE_MENU);
 #if APU_ON_CORE1
         S9xAPUCore1Pause();   // the menu loads/saves states and resets the emulator
 #endif
@@ -550,6 +605,7 @@ int main(void)
       }
 
       prof_frame(IPPU.RenderThisFrame);
+      crash_breadcrumb(CRASH_PHASE_EMULATION);
       S9xMainLoop();
       romcheck_step();
 

@@ -37,6 +37,7 @@
 #include "assets/battery.h"
 #include "assets/thumbnail.h"
 #include <fonts/fontfiles/picoheld_pixel_5x7_rosa.h>
+#include "hardware/structs/watchdog.h"
 
 extern "C" {
 /* Snes9x */
@@ -1838,6 +1839,9 @@ static void back_to_launcher() {
   em_lcd_backlight_set(0);
   snd_mute();
   em_sd_deinit();
+
+  // an intended exit: no "the last session ended in a reset" report (debug/crash.h)
+  watchdog_hw->scratch[0] = 0;
 
   // stops core 1, DMA, PIO, interrupts and the watchdog, then starts the launcher
   // without a reset (a reset would switch the Pico Held 2 off)

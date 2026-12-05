@@ -15,6 +15,7 @@
 #include "hardware/structs/scb.h"
 #include "hardware/structs/sio.h"
 #include "hardware/structs/watchdog.h"
+#include "hardware/structs/psm.h"
 
 #define HANG_CHECK_INTERVAL_US  100000   /* timer interrupt period */
 #define HANG_MARGIN_MS          300      /* report when the watchdog has less than this left */
@@ -23,12 +24,24 @@
 #define SHUTDOWN_POLL_MS        20       /* shutdown_requested() polling */
 #define SHUTDOWN_HOLD_POLLS     5        /* ... must stay true this many polls (100 ms) */
 
+/* watchdog scratch registers 0..3 (4..7 belong to the SDK / boot ROM; the launcher
+ * uses 0..1 only with its own magic, after a failed app start) */
+#define CRUMB_MAGIC             0x57440000u   /* 'WD' + phase */
+#define CRUMB_MAGIC_MASK        0xffff0000u
+/* the watchdog must not reset these: RESETS (would put IO_BANK0/PADS_BANK0 back into
+ * reset) and SIO (GPIO output value) - both hold the power latch */
+#define WDSEL_KEEP_POWER        (PSM_WDSEL_RESETS_BITS | PSM_WDSEL_SIO_BITS)
+
 volatile crash_info_t crash_info;
 
 static crash_hooks_t hooks;
 static int hang_alarm = -1;
 static uint32_t last_remaining_ms = 0xffffffff;
 static volatile bool core1_parked;
+
+/* breadcrumbs of the previous run, captured by crash_init */
+static uint32_t prev_crumb[4];
+static uint32_t prev_reason;
 
 /* fresh stack for the report loop: the crashed context's stack may be broken */
 uint32_t crash_stack[512] __attribute__((aligned(8), used));
@@ -104,6 +117,14 @@ void __not_in_flash_func(crash_hang_c)(uint32_t* frame, uint32_t exc_return)
 {
     timer_hw->intr = 1u << hang_alarm;                       /* ack */
     timer_hw->alarm[hang_alarm] = timer_hw->timerawl + HANG_CHECK_INTERVAL_US;
+
+    /* breadcrumbs for a reset this handler does not get to see */
+    watchdog_hw->scratch[1] = time_us_32() / 1000;
+    watchdog_hw->scratch[2] = frame[6];   /* pc */
+    watchdog_hw->scratch[3] = frame[5];   /* lr */
+    /* watchdog_enable() selects everything again; keep the power latch alive */
+    if (psm_hw->wdsel & WDSEL_KEEP_POWER)
+        hw_clear_bits(&psm_hw->wdsel, WDSEL_KEEP_POWER);
 
     if (crash_info.magic == CRASH_MAGIC && crash_info.core == 1) {
         /* core 1 crashed: core 0 reports it, wherever it currently is */
@@ -241,10 +262,60 @@ bool crash_pending(void)
     return crash_info.magic == CRASH_MAGIC;
 }
 
+void crash_breadcrumb(uint32_t phase)
+{
+    watchdog_hw->scratch[0] = CRUMB_MAGIC | (phase & 0xff);
+}
+
+void crash_breadcrumb_clear(void)
+{
+    watchdog_hw->scratch[0] = 0;
+}
+
+int crash_previous_reset(char* buf, int len)
+{
+    static const char* const phases[] = { "?", "start-up", "menu", "emulation" };
+    if ((prev_crumb[0] & CRUMB_MAGIC_MASK) != CRUMB_MAGIC)
+        return 0;
+    uint32_t ph = prev_crumb[0] & 0xff;
+    prev_crumb[0] = 0;   /* report once */
+
+    const char* cause;
+    if (prev_reason & WATCHDOG_REASON_TIMER_BITS)
+        cause = "WATCHDOG RESET";
+    else if (prev_reason & WATCHDOG_REASON_FORCE_BITS)
+        cause = "FORCED WATCHDOG RESET";
+    else
+        cause = "RESET (not the watchdog)";
+    int n = snprintf(buf, len,
+        "*** THE LAST SESSION ENDED IN A\n"
+        "*** %s\n"
+        "after %lu ms, during %s\n"
+        "core 0 last seen (every 100 ms) at\n"
+        "pc %08lx  lr %08lx\n"
+        "\n"
+        "The crash handler could not run:\n"
+        "core 0 had interrupts off, locked up\n"
+        "or stalled on the flash/PSRAM bus.\n",
+        cause, (unsigned long) prev_crumb[1], ph < 4 ? phases[ph] : "?",
+        (unsigned long) prev_crumb[2], (unsigned long) prev_crumb[3]);
+    if (n < 0 || n >= len)
+        return len - 1;
+    return n;
+}
+
 void crash_init(const crash_hooks_t* h)
 {
     if (h)
         hooks = *h;
+
+    /* breadcrumbs of the previous run: still there means it neither switched off nor
+     * left to the launcher, i.e. it ended in a reset */
+    for (int i = 0; i < 4; i++)
+        prev_crumb[i] = watchdog_hw->scratch[i];
+    prev_reason = watchdog_hw->reason;
+    crash_breadcrumb(CRASH_PHASE_STARTUP);
+    hw_clear_bits(&psm_hw->wdsel, WDSEL_KEEP_POWER);
 
     /* A watchdog left enabled from before the last reboot (e.g. the reboot after
      * flashing) must not count as ours; the application enables its own later. */

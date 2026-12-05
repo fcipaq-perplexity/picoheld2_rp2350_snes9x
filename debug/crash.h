@@ -66,6 +66,28 @@ bool crash_pending(void);
 /* Enter the report loop for a crash that was already recorded. */
 void crash_report_loop(void) __attribute__((noreturn));
 
+/* ---- resets the hang detector cannot report ----
+ * If core 0 locks up, runs with interrupts off or stalls on the bus (flash/PSRAM),
+ * the hang interrupt cannot run and the watchdog resets the chip, which normally
+ * releases the power latch: the machine just switches off. crash_init() changes the
+ * watchdog to leave the GPIOs (RESETS block) and SIO alone, so the power stays on and
+ * the launcher starts again. Breadcrumbs in the watchdog scratch registers 0..3
+ * (uptime and where core 0 was last interrupted, updated every 100 ms) survive the
+ * reset; the next start of the app reports them. A reset that still switches the
+ * machine off is not the watchdog (power supply, brown-out).
+ */
+enum { CRASH_PHASE_STARTUP = 1, CRASH_PHASE_MENU, CRASH_PHASE_EMULATION };
+
+/* record what the application is doing (cheap: one register write) */
+void crash_breadcrumb(uint32_t phase);
+
+/* clear the breadcrumbs (on an intended exit, e.g. back to the launcher) */
+void crash_breadcrumb_clear(void);
+
+/* If the previous run of the app ended in a reset (captured by crash_init), format a
+ * report into buf and return its length, else return 0. Reported once. */
+int crash_previous_reset(char* buf, int len);
+
 #ifdef __cplusplus
 }
 #endif
